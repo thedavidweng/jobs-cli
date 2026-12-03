@@ -1,13 +1,9 @@
-## Agent skills
+# jobs-cli
 
-### Issue tracker
+Go/Cobra CLI (`jobs-cli` binary; never `jobs`) for discovering openings across sources and applying through application providers without conflating the two roles.
 
-Issues live in this repo's GitHub Issues (via `gh`). See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context layout (`CONTEXT.md` + `docs/adr/` at repo root). See `docs/agents/domain.md`.
+- Run `mise run gate` before every push (`hk.pkl` enforces this on `pre-push`).
+- Keep this single root `AGENTS.md`; never add `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, or `.clinerules`.
+- Standards baseline: `thedavidweng/home` (`docs/standards.md`).
+- Local adapters: [domain](docs/agents/domain.md) · [issue tracker](docs/agents/issue-tracker.md) · [triage labels](docs/agents/triage-labels.md) · [glossary](GLOSSARY.md).
+- Skills (reference only; install project-level via `npx skills add <pkg> -a codex`): `mattpocock/skills` (engineering/review), `emilkowalski/skills` (design/UI/motion), `thedavidweng/skills` (maintenance).

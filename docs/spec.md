@@ -1,6 +1,6 @@
 # jobs-cli Specification
 
-Canonical product and implementation spec for `jobs-cli`, updated after the September 2026 grilling session. Domain vocabulary lives in [`CONTEXT.md`](../CONTEXT.md). Architectural decisions live in [`docs/adr/`](./adr/). Historical feasibility research informed the implementation but is intentionally not part of the public source tree.
+Canonical product and implementation spec for `jobs-cli`, updated after the September 2026 grilling session. Domain vocabulary lives in [`GLOSSARY.md`](../GLOSSARY.md). Architectural decisions live in [`docs/adr/`](./adr/). Historical feasibility research informed the implementation but is intentionally not part of the public source tree.
 
 **Binary name:** `jobs-cli` (not `jobs` — shell builtin conflict; users may alias locally).  
 **Module:** `github.com/thedavidweng/jobs-cli/v2`  
