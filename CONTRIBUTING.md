@@ -16,7 +16,7 @@ Requires Go 1.27.1 or later.
 
 ```bash
 # Run all gates: fmt, build, test, lint
-mise run check
+mise run gate
 
 # Individual tasks
 mise run build
@@ -57,7 +57,7 @@ skills/jobs-cli/      Agent skill
 docs/                 Spec, ADRs, and reference docs
 ```
 
-See [docs/spec.md](docs/spec.md) for the product spec, [CONTEXT.md](CONTEXT.md) for domain vocabulary, and [docs/adr/](docs/adr/) for architecture decisions.
+See [docs/spec.md](docs/spec.md) for the product spec, [GLOSSARY.md](GLOSSARY.md) for domain vocabulary, and [docs/adr/](docs/adr/) for architecture decisions.
 
 ## Code Style
 
@@ -91,7 +91,7 @@ go test -coverprofile=coverage.out ./...
 1. Fork the repository
 2. Create a feature branch
 3. Write tests for new functionality
-4. Ensure `mise run check` passes
+4. Ensure `mise run gate` passes
 5. Use [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, and so on), because Release Please builds the changelog and the next version from them
 6. Submit a pull request
 

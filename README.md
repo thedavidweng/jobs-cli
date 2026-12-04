@@ -165,7 +165,7 @@ Remove local data if desired: `rm -rf ~/.jobs-cli` (on Linux, `~/.config/jobs-cl
 
 - [Safety Model](COMMANDS.md#safety-model): how `--read-only`, `--dry-run`, and `--confirm` gate every submission
 - [Specification](docs/spec.md): product scope and behavior
-- [Glossary](CONTEXT.md): domain terms such as Source and Application Provider
+- [Glossary](GLOSSARY.md): domain terms such as Source and Application Provider
 - [Architecture Decisions](docs/adr/): the ADRs behind the design
 
 ## Disclaimer
