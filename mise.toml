@@ -29,9 +29,8 @@ zizmor --no-online-audits .github/workflows
 
 [tasks.conventions]
 run = '''
-for f in CLAUDE.md GEMINI.md .cursorrules .windsurfrules .clinerules CONTEXT.md; do
-  if [ -e "$f" ]; then echo "forbidden agent or legacy file: $f (use AGENTS.md / GLOSSARY.md)"; exit 1; fi
-done
+bash scripts/check-agent-entrypoint.sh
+if [ -e CONTEXT.md ]; then echo "forbidden legacy file: CONTEXT.md (use GLOSSARY.md)"; exit 1; fi
 files=$(find cmd internal -name '*.go' ! -name '*_test.go' 2>/dev/null)
 if [ -n "$files" ]; then
   total=$(cat $files | grep -cv '^[[:space:]]*$' || true)
@@ -50,5 +49,8 @@ fi
 [tasks.check]
 run = ["mise run fmt", "mise run build ::: test ::: lint"]
 
+[tasks.test-conventions]
+run = "bash scripts/test-agent-entrypoint.sh"
+
 [tasks.gate]
-run = ["mise run check ::: lint-workflows ::: conventions"]
+run = ["mise run check ::: lint-workflows ::: conventions ::: test-conventions"]
