@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/thedavidweng/jobs-cli/v2/internal/ashby"
 	"github.com/thedavidweng/jobs-cli/v2/internal/boards"
 	"github.com/thedavidweng/jobs-cli/v2/internal/browserapply"
 	"github.com/thedavidweng/jobs-cli/v2/internal/config"
@@ -14,13 +13,11 @@ import (
 	"github.com/thedavidweng/jobs-cli/v2/internal/greenhouse"
 	"github.com/thedavidweng/jobs-cli/v2/internal/icims"
 	"github.com/thedavidweng/jobs-cli/v2/internal/indeed"
-	"github.com/thedavidweng/jobs-cli/v2/internal/lever"
 	"github.com/thedavidweng/jobs-cli/v2/internal/linkedin"
 	"github.com/thedavidweng/jobs-cli/v2/internal/linkedin/session"
 	"github.com/thedavidweng/jobs-cli/v2/internal/linkedin/voyager"
 	"github.com/thedavidweng/jobs-cli/v2/internal/linkedinguest"
 	"github.com/thedavidweng/jobs-cli/v2/internal/resolver"
-	"github.com/thedavidweng/jobs-cli/v2/internal/smartrecruiters"
 	"github.com/thedavidweng/jobs-cli/v2/internal/workday"
 )
 
@@ -51,12 +48,9 @@ func New(client *http.Client, cfg *config.Config) *Registry {
 	r.Resolver = resolver.New(client)
 	r.Providers[domain.ProviderGreenhouse] = greenhouse.NewProvider(client)
 	r.Providers[domain.ProviderLinkedIn] = linkedin.NewProvider(client, sessions)
-	r.Providers[domain.ProviderLever] = lever.NewProvider()
-	r.Providers[domain.ProviderAshby] = ashby.NewProvider()
 	r.Providers[domain.ProviderWorkday] = workday.NewProvider()
-	r.Providers[domain.ProviderSmartRecruiters] = smartrecruiters.NewProvider()
 	r.Providers[domain.ProviderICIMS] = icims.NewProvider(client)
-	for _, name := range []domain.ApplicationProvider{domain.ProviderIndeed, domain.ProviderYZi, domain.ProviderPeopleSoft, domain.ProviderExternal} {
+	for _, name := range []domain.ApplicationProvider{domain.ProviderIndeed, domain.ProviderYZi, domain.ProviderPeopleSoft, domain.ProviderExternal, domain.ProviderLever, domain.ProviderAshby, domain.ProviderSmartRecruiters} {
 		r.Providers[name] = browserapply.Provider{Name: name}
 	}
 	r.LinkedInAuth = session.New(sessions, cookieimport.New())

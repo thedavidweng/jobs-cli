@@ -16,9 +16,17 @@ func (p Provider) Inspect(_ context.Context, req *domain.InspectRequest) (*domai
 		target.Capabilities = p.Capabilities()
 		return &domain.ApplicationInspection{Provider: p.Name, Application: target, Capabilities: p.Capabilities(), PendingAction: "official_handoff", Fingerprint: domain.Fingerprint(&target, nil, nil)}, nil
 	}
-	return nil, domain.BrowserRequiredError(string(p.Name), "inspection", req.Target.URL)
+	var targetURL string
+	if req != nil {
+		targetURL = req.Target.URL
+	}
+	return nil, domain.BrowserRequiredError(string(p.Name), "inspection", targetURL)
 }
 
 func (p Provider) Submit(_ context.Context, req *domain.SubmitRequest) (*domain.SubmissionResult, error) {
-	return nil, domain.BrowserRequiredError(string(p.Name), "submission", req.Target.URL)
+	var targetURL string
+	if req != nil {
+		targetURL = req.Target.URL
+	}
+	return nil, domain.BrowserRequiredError(string(p.Name), "submission", targetURL)
 }
