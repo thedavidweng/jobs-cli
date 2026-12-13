@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.1.3](https://github.com/thedavidweng/jobs-cli/compare/v2.1.2...v2.1.3) (2026-12-13)
+
+
+### Performance
+
+* cache resume schema and streamline voyager encoding ([#70](https://github.com/thedavidweng/jobs-cli/issues/70)) ([72aaf34](https://github.com/thedavidweng/jobs-cli/commit/72aaf34b365237afe1a16b04dfac910467864c18))
+
+
+### Refactoring
+
+* **greenhouse:** decompose provider god-file ([#68](https://github.com/thedavidweng/jobs-cli/issues/68)) ([3c7dd8e](https://github.com/thedavidweng/jobs-cli/commit/3c7dd8e4cc12f1e1ba4e0ff2a9c2c50904a2a201))
+
 ## [2.1.2](https://github.com/thedavidweng/jobs-cli/compare/v2.1.1...v2.1.2) (2026-10-26)
 
 
