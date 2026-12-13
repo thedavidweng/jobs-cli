@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"strings"
+	"sync"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/thedavidweng/jobs-cli/v2/internal/domain"
@@ -14,21 +15,27 @@ import (
 //go:embed schema.json
 var schemaData []byte
 
+var compiledSchema = sync.OnceValues(compileSchema)
+
+func compileSchema() (*jsonschema.Schema, error) {
+	var schemaDoc any
+	if err := json.Unmarshal(schemaData, &schemaDoc); err != nil {
+		return nil, err
+	}
+	compiler := jsonschema.NewCompiler()
+	compiler.AssertFormat()
+	if err := compiler.AddResource("https://jobs-cli.local/resume-v1.json", schemaDoc); err != nil {
+		return nil, err
+	}
+	return compiler.Compile("https://jobs-cli.local/resume-v1.json")
+}
+
 func Parse(data []byte) (domain.Candidate, *errors.Error) {
 	var document any
 	if err := json.Unmarshal(data, &document); err != nil {
 		return domain.Candidate{}, invalid(err)
 	}
-	var schemaDoc any
-	if err := json.Unmarshal(schemaData, &schemaDoc); err != nil {
-		return domain.Candidate{}, invalid(err)
-	}
-	compiler := jsonschema.NewCompiler()
-	compiler.AssertFormat()
-	if err := compiler.AddResource("https://jobs-cli.local/resume-v1.json", schemaDoc); err != nil {
-		return domain.Candidate{}, invalid(err)
-	}
-	schema, err := compiler.Compile("https://jobs-cli.local/resume-v1.json")
+	schema, err := compiledSchema()
 	if err != nil {
 		return domain.Candidate{}, invalid(err)
 	}
