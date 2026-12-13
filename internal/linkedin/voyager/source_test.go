@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -232,4 +233,55 @@ func testStore(t *testing.T) *config.SessionStore {
 		t.Fatal(err)
 	}
 	return store
+}
+
+func BenchmarkEncodeVariables(b *testing.B) {
+	variables := map[string]any{
+		"query": map[string]any{
+			"keywords":               "staff go developer",
+			"origin":                 "JOB_SEARCH_PAGE_SEARCH_BUTTON",
+			"spellCorrectionEnabled": true,
+			"locationUnion":          map[string]any{"geoUrn": "urn:li:fsd_geo:103366113"},
+		},
+		"includeJobState": true,
+		"count":           25,
+		"start":           0,
+		"workplaceType":   []string{"2"},
+		"sortBy":          []string{"R"},
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := EncodeVariables(variables); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkParseSearch(b *testing.B) {
+	payload := benchmarkSearchPayload()
+	b.ReportAllocs()
+	for b.Loop() {
+		jobs, total, err := parseSearch(payload)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if len(jobs) != 25 || total != 100 {
+			b.Fatalf("jobs=%d total=%d", len(jobs), total)
+		}
+	}
+}
+
+func benchmarkSearchPayload() []byte {
+	var elements, included strings.Builder
+	for i := 1; i <= 25; i++ {
+		id := strconv.Itoa(100000 + i)
+		urn := "urn:li:fsd_jobPosting:" + id
+		if i > 1 {
+			elements.WriteByte(',')
+			included.WriteByte(',')
+		}
+		elements.WriteString(`{"*jobPosting":"` + urn + `"}`)
+		included.WriteString(`{"entityUrn":"` + urn + `","title":"Senior Go Developer ` + id + `","formattedLocation":"Vancouver, Canada (Remote)"}`)
+	}
+	return []byte(`{"data":{"jobsDashJobCardsByJobSearch":{"paging":{"total":100},"elements":[` + elements.String() + `]}},"included":[` + included.String() + `]}`)
 }

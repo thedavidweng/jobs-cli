@@ -1,6 +1,7 @@
 package voyager
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -194,57 +195,80 @@ func addHeaders(req *http.Request, session *config.LinkedInSession) {
 	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
 }
 
-func EncodeVariables(v any) (string, error) { return encode(reflect.ValueOf(v)) }
+func EncodeVariables(v any) (string, error) {
+	var out strings.Builder
+	if err := encodeTo(&out, reflect.ValueOf(v)); err != nil {
+		return "", err
+	}
+	return out.String(), nil
+}
 
-func encode(v reflect.Value) (string, error) {
+type keyVal struct {
+	key   string
+	value reflect.Value
+}
+
+func encodeTo(out *strings.Builder, v reflect.Value) error {
 	for v.IsValid() && (v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface) {
 		if v.IsNil() {
-			return "null", nil
+			out.WriteString("null")
+			return nil
 		}
 		v = v.Elem()
 	}
 	if !v.IsValid() {
-		return "null", nil
+		out.WriteString("null")
+		return nil
 	}
 	switch v.Kind() {
 	case reflect.String:
 		if v.String() == "" {
-			return "''", nil
+			out.WriteString("''")
+			return nil
 		}
-		return strings.ReplaceAll(url.QueryEscape(v.String()), "+", "%20"), nil
+		out.WriteString(strings.ReplaceAll(url.QueryEscape(v.String()), "+", "%20"))
 	case reflect.Bool:
-		return strconv.FormatBool(v.Bool()), nil
+		out.WriteString(strconv.FormatBool(v.Bool()))
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return strconv.FormatInt(v.Int(), 10), nil
+		out.WriteString(strconv.FormatInt(v.Int(), 10))
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		return strconv.FormatUint(v.Uint(), 10), nil
+		out.WriteString(strconv.FormatUint(v.Uint(), 10))
 	case reflect.Float32, reflect.Float64:
-		return strconv.FormatFloat(v.Float(), 'g', -1, 64), nil
+		out.WriteString(strconv.FormatFloat(v.Float(), 'g', -1, 64))
 	case reflect.Slice, reflect.Array:
-		parts := make([]string, v.Len())
-		for i := range parts {
-			var err error
-			parts[i], err = encode(v.Index(i))
-			if err != nil {
-				return "", err
+		out.WriteString("List(")
+		for i := 0; i < v.Len(); i++ {
+			if i > 0 {
+				out.WriteByte(',')
+			}
+			if err := encodeTo(out, v.Index(i)); err != nil {
+				return err
 			}
 		}
-		return "List(" + strings.Join(parts, ",") + ")", nil
+		out.WriteByte(')')
 	case reflect.Map:
 		keys := v.MapKeys()
-		sort.Slice(keys, func(i, j int) bool { return fmt.Sprint(keys[i]) < fmt.Sprint(keys[j]) })
-		parts := make([]string, 0, len(keys))
+		pairs := make([]keyVal, 0, len(keys))
 		for _, key := range keys {
-			value, err := encode(v.MapIndex(key))
-			if err != nil {
-				return "", err
-			}
-			parts = append(parts, fmt.Sprint(key.Interface())+":"+value)
+			pairs = append(pairs, keyVal{key: fmt.Sprint(key.Interface()), value: v.MapIndex(key)})
 		}
-		return "(" + strings.Join(parts, ",") + ")", nil
+		sort.Slice(pairs, func(i, j int) bool { return pairs[i].key < pairs[j].key })
+		out.WriteByte('(')
+		for i, pair := range pairs {
+			if i > 0 {
+				out.WriteByte(',')
+			}
+			out.WriteString(pair.key)
+			out.WriteByte(':')
+			if err := encodeTo(out, pair.value); err != nil {
+				return err
+			}
+		}
+		out.WriteByte(')')
 	default:
-		return "", fmt.Errorf("unsupported Rest.li type %s", v.Type())
+		return fmt.Errorf("unsupported Rest.li type %s", v.Type())
 	}
+	return nil
 }
 
 func parseSearch(raw []byte) ([]domain.Job, int, error) {
@@ -299,13 +323,15 @@ func buildEntityMap(included []json.RawMessage) map[string]json.RawMessage {
 }
 
 func parseCard(raw json.RawMessage, entities map[string]json.RawMessage) (domain.Job, bool) {
-	// Plain URN string reference to an entity in "included".
-	var urnRef string
-	if err := json.Unmarshal(raw, &urnRef); err == nil && urnRef != "" {
-		if entity, ok := entities[urnRef]; ok {
-			return parseCard(entity, entities)
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) > 0 && trimmed[0] == '"' {
+		var urnRef string
+		if err := json.Unmarshal(raw, &urnRef); err == nil && urnRef != "" {
+			if entity, ok := entities[urnRef]; ok {
+				return parseCard(entity, entities)
+			}
+			return domain.Job{}, false
 		}
-		return domain.Job{}, false
 	}
 	var wrapper map[string]json.RawMessage
 	if json.Unmarshal(raw, &wrapper) != nil {
