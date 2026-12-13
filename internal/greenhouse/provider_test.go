@@ -499,3 +499,158 @@ func TestSubmitRejectsUnacceptedCoverLetterBeforePost(t *testing.T) {
 		t.Fatalf("posts = %d, want 0", posts)
 	}
 }
+
+func TestGreenhouseParseBoardURL(t *testing.T) {
+	cases := []struct {
+		name      string
+		url       string
+		wantToken string
+		wantJobID string
+	}{
+		{"canonical board URL", "https://boards.greenhouse.io/acme/jobs/8556658002", "acme", "8556658002"},
+		{"trailing slash", "https://boards.greenhouse.io/acme/jobs/8556658002/", "acme", "8556658002"},
+		{"embed query params", "https://acme.example.com/careers?gh_jid=8556658002&for=acme", "acme", "8556658002"},
+		{"empty", "", "", ""},
+		{"unrelated path", "https://example.com/about", "", ""},
+		{"whitespace padded", "  https://boards.greenhouse.io/acme/jobs/8556658002  ", "acme", "8556658002"},
+		{"jobs segment without id", "https://boards.greenhouse.io/acme/jobs", "", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			token, jobID := greenhouse.ParseBoardURL(tc.url)
+			if token != tc.wantToken || jobID != tc.wantJobID {
+				t.Fatalf("parseBoardURL(%q) = (%q, %q), want (%q, %q)", tc.url, token, jobID, tc.wantToken, tc.wantJobID)
+			}
+		})
+	}
+}
+
+func TestGreenhouseNormalizeQuestions(t *testing.T) {
+	cases := []struct {
+		name          string
+		groups        []greenhouse.QuestionGroup
+		wantFields    []string
+		wantQuestions []string
+		wantResume    bool
+		wantCover     bool
+	}{
+		{
+			name: "standard fields become fields",
+			groups: []greenhouse.QuestionGroup{
+				{Label: "First Name", Required: true, Fields: []greenhouse.FieldJSON{{Name: "first_name", Type: "input_text"}}},
+				{Label: "Email", Required: true, Fields: []greenhouse.FieldJSON{{Name: "email", Type: "input_text"}}},
+			},
+			wantFields: []string{"first_name", "email"},
+		},
+		{
+			name: "resume and cover letter set accept flags",
+			groups: []greenhouse.QuestionGroup{
+				{Label: "Resume", Required: true, Fields: []greenhouse.FieldJSON{{Name: "resume", Type: "input_file"}}},
+				{Label: "Cover Letter", Fields: []greenhouse.FieldJSON{{Name: "cover_letter", Type: "input_file"}}},
+			},
+			wantFields: []string{"resume", "cover_letter"},
+			wantResume: true,
+			wantCover:  true,
+		},
+		{
+			name: "resume_text alone sets accept without a file field",
+			groups: []greenhouse.QuestionGroup{
+				{Label: "Resume", Fields: []greenhouse.FieldJSON{{Name: "resume_text", Type: "textarea"}}},
+			},
+			wantResume: true,
+		},
+		{
+			name: "custom fields become questions",
+			groups: []greenhouse.QuestionGroup{
+				{Label: "Why us?", Required: true, Fields: []greenhouse.FieldJSON{{Name: "question_123", Type: "textarea"}}},
+			},
+			wantQuestions: []string{"question_123"},
+		},
+		{
+			name: "empty names are skipped",
+			groups: []greenhouse.QuestionGroup{
+				{Label: "Blank", Fields: []greenhouse.FieldJSON{{Name: "  ", Type: "input_text"}}},
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fields, questions, resume, cover := greenhouse.NormalizeQuestions(tc.groups)
+			fieldNames := make([]string, 0, len(fields))
+			for _, f := range fields {
+				fieldNames = append(fieldNames, f.Name)
+			}
+			questionIDs := make([]string, 0, len(questions))
+			for _, q := range questions {
+				questionIDs = append(questionIDs, q.ID)
+			}
+			if len(fieldNames) != len(tc.wantFields) || len(questionIDs) != len(tc.wantQuestions) {
+				t.Fatalf("fields = %v, questions = %v", fieldNames, questionIDs)
+			}
+			for i, want := range tc.wantFields {
+				if fieldNames[i] != want {
+					t.Fatalf("field[%d] = %q, want %q", i, fieldNames[i], want)
+				}
+			}
+			for i, want := range tc.wantQuestions {
+				if questionIDs[i] != want {
+					t.Fatalf("question[%d] = %q, want %q", i, questionIDs[i], want)
+				}
+			}
+			if resume != tc.wantResume || cover != tc.wantCover {
+				t.Fatalf("resume=%t cover=%t, want %t/%t", resume, cover, tc.wantResume, tc.wantCover)
+			}
+		})
+	}
+}
+
+func TestGreenhouseSanitizePart(t *testing.T) {
+	cases := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{"plain", "resume.pdf", "resume.pdf"},
+		{"backslash", `re\sume.pdf`, "re_sume.pdf"},
+		{"quote", `re"sume.pdf`, "re'sume.pdf"},
+		{"newline", "re\nsume.pdf", "resume.pdf"},
+		{"carriage return", "re\rsume.pdf", "resume.pdf"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := greenhouse.SanitizePart(tc.input); got != tc.want {
+				t.Fatalf("sanitizePart(%q) = %q, want %q", tc.input, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestGreenhouseErrorDetail(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want string
+	}{
+		{"error field", `{"error":"invalid_token"}`, "invalid_token"},
+		{"message field", `{"message":"job not found"}`, "job not found"},
+		{"nested errors", `{"errors":[{"field":"resume","message":"resume is required"}]}`, "resume is required"},
+		{"error and message joined", `{"error":"bad","message":"worse"}`, "bad; worse"},
+		{"non-JSON body collapses whitespace", "something\n  went wrong", "something went wrong"},
+		{"empty body", "", ""},
+		{"whitespace only", "   ", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := greenhouse.ErrorDetail(strings.NewReader(tc.body)); got != tc.want {
+				t.Fatalf("errorDetail = %q, want %q", got, tc.want)
+			}
+		})
+	}
+	t.Run("long body is truncated", func(t *testing.T) {
+		long := strings.Repeat("a", 400)
+		got := greenhouse.ErrorDetail(strings.NewReader(long))
+		if len(got) > 303 || !strings.HasSuffix(got, "...") {
+			t.Fatalf("errorDetail length = %d, want truncated to 300+ellipsis", len(got))
+		}
+	})
+}
