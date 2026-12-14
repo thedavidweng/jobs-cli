@@ -9,14 +9,13 @@ go to stderr.
 ```json
 {
   "ok": true,
-  "data": { ... },
+  "data": { "example": "command result" },
   "meta": {
     "command": "search",
     "profile": "default",
     "duration_ms": 123,
     "schema_version": "2026-09-26",
-    "request_id": "uuid",
-    "warnings": []
+    "request_id": "3576b7e2-a95e-4f04-a5e0-e44fd21217f3"
   }
 }
 ```
@@ -27,12 +26,18 @@ go to stderr.
 {
   "ok": false,
   "error": {
-    "code": "ERROR_CODE",
-    "message": "Human readable message",
+    "code": "INVALID_ARGUMENTS",
+    "message": "Missing search query",
     "category": "validation",
-    "retryable": false,
+    "retryable": false
   },
-  "meta": { ... }
+  "meta": {
+    "command": "search",
+    "profile": "default",
+    "duration_ms": 0,
+    "schema_version": "2026-09-26",
+    "request_id": "3576b7e2-a95e-4f04-a5e0-e44fd21217f3"
+  }
 }
 ```
 

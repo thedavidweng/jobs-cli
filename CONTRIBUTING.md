@@ -6,16 +6,14 @@
 git clone https://github.com/thedavidweng/jobs-cli.git
 cd jobs-cli
 mise install  # install tools pinned in mise.toml
-go build ./cmd/jobs-cli
-go test ./...
 ```
 
-Requires Go 1.27.1 or later.
+The Go toolchain is pinned in [go.mod](go.mod) and [mise.toml](mise.toml).
 
 ## Development
 
 ```bash
-# Run all gates: fmt, build, test, lint
+# Run the local gate
 mise run gate
 
 # Individual tasks
