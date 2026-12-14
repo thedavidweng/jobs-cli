@@ -17,14 +17,15 @@ func TestJSONReferenceExamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fences := regexp.MustCompile("(?m)^\x60\x60\x60json[ \t]*\\r?\\n([\\s\\S]*?)^\x60\x60\x60[ \t]*\\r?$")
+	const fence = "```"
+	fences := regexp.MustCompile(`(?m)^` + fence + `json[ \t]*\r?\n((?:.*\n)*?)` + fence + `[ \t]*\r?$`)
 	blocks := fences.FindAllSubmatchIndex(doc, -1)
 	if len(blocks) == 0 {
 		t.Fatal("no JSON examples found")
 	}
 
 	examples := map[string]any{}
-	heading := regexp.MustCompile("(?m)^## (.+?)\\r?$")
+	heading := regexp.MustCompile(`(?m)^## (.+?)\r?$`)
 	for _, block := range blocks {
 		var example any
 		if err := json.Unmarshal(doc[block[2]:block[3]], &example); err != nil {
