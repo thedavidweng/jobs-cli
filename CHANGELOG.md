@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.1.4](https://github.com/thedavidweng/jobs-cli/compare/v2.1.3...v2.1.4) (2026-12-25)
+
+
+### Performance
+
+* **apply:** stream attachment artifacts, Greenhouse multipart, reuse inspection on submit ([#77](https://github.com/thedavidweng/jobs-cli/issues/77)) ([b2bda74](https://github.com/thedavidweng/jobs-cli/commit/b2bda741aa64201eaf07d8c45f6cd461f8588c7d))
+* shared htmlscan extraction module and pipelined board hydration ([#78](https://github.com/thedavidweng/jobs-cli/issues/78)) ([a588d2a](https://github.com/thedavidweng/jobs-cli/commit/a588d2a18bb2fdeb37b2b16169c364bf39913a4c))
+
 ## [2.1.3](https://github.com/thedavidweng/jobs-cli/compare/v2.1.2...v2.1.3) (2026-12-13)
 
 
