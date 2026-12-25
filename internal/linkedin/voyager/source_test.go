@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -38,6 +37,44 @@ func TestEncodeVariables(t *testing.T) {
 	want := "(query:(keywords:go%20developer,urn:urn%3Ali%3Afsd_geo%3A1),tags:List(R,''))"
 	if got != want {
 		t.Fatalf("EncodeVariables() = %q, want %q", got, want)
+	}
+}
+
+func TestTypedVariableEncoding(t *testing.T) {
+	search := &searchVariables{
+		keywords: "swift", locationGeoURN: "urn:li:fsd_geo:103366113", includeLocation: true,
+		count: 10, start: 20, includeJobState: true, remoteOnly: true, sortBy: "R", spellCorrection: true,
+	}
+	got, err := EncodeVariables(search)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "(count:10,includeJobState:true,query:(keywords:swift,locationUnion:(geoUrn:urn%3Ali%3Afsd_geo%3A103366113),origin:JOB_SEARCH_PAGE_SEARCH_BUTTON,spellCorrectionEnabled:true),sortBy:List(R),start:20,workplaceType:List(2))"
+	if got != want {
+		t.Fatalf("search variables = %q, want %q", got, want)
+	}
+	emptyLocation, err := EncodeVariables(&searchVariables{keywords: "swift", count: 10, includeJobState: true, includeLocation: true, spellCorrection: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(emptyLocation, "locationUnion:(geoUrn:'')") {
+		t.Fatalf("empty resolved location does not preserve the explicit empty geoUrn: %q", emptyLocation)
+	}
+
+	detail, err := EncodeVariables(&detailVariables{jobPostingURN: "urn:li:fsd_jobPosting:42", includeJobState: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "(cardSectionTypes:List(TOP_CARD_V2,JOB_DESCRIPTION_CARD),includeJobState:true,jobPostingUrn:urn%3Ali%3Afsd_jobPosting%3A42)"; detail != want {
+		t.Fatalf("detail variables = %q, want %q", detail, want)
+	}
+
+	apply, err := EncodeVariables(&easyApplyVariables{jobPostingURN: "urn:li:fsd_jobPosting:42"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "(jobPostingUrn:urn%3Ali%3Afsd_jobPosting%3A42)"; apply != want {
+		t.Fatalf("Easy Apply variables = %q, want %q", apply, want)
 	}
 }
 
@@ -163,6 +200,17 @@ func TestSearchResolvesIncludedEntityReferences(t *testing.T) {
 	}
 }
 
+func TestSearchResolvesStringUnionReference(t *testing.T) {
+	payload := []byte(`{"data":{"jobsDashJobCardsByJobSearch":{"paging":{"total":1},"elements":[{"jobCardUnion":"urn:li:fsd_jobPosting:9999"}]}},"included":[{"entityUrn":"urn:li:fsd_jobPosting:9999","title":"Go Developer","formattedLocation":"Remote"}]}`)
+	jobs, total, err := parseSearch(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 1 || len(jobs) != 1 || jobs[0].SourceJobID != "9999" || jobs[0].Title != "Go Developer" {
+		t.Fatalf("jobs = %#v, total = %d", jobs, total)
+	}
+}
+
 func TestDetailAndEasyApplyParsing(t *testing.T) {
 	store := testStore(t)
 	calls := 0
@@ -233,55 +281,4 @@ func testStore(t *testing.T) *config.SessionStore {
 		t.Fatal(err)
 	}
 	return store
-}
-
-func BenchmarkEncodeVariables(b *testing.B) {
-	variables := map[string]any{
-		"query": map[string]any{
-			"keywords":               "staff go developer",
-			"origin":                 "JOB_SEARCH_PAGE_SEARCH_BUTTON",
-			"spellCorrectionEnabled": true,
-			"locationUnion":          map[string]any{"geoUrn": "urn:li:fsd_geo:103366113"},
-		},
-		"includeJobState": true,
-		"count":           25,
-		"start":           0,
-		"workplaceType":   []string{"2"},
-		"sortBy":          []string{"R"},
-	}
-	b.ReportAllocs()
-	for b.Loop() {
-		if _, err := EncodeVariables(variables); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func BenchmarkParseSearch(b *testing.B) {
-	payload := benchmarkSearchPayload()
-	b.ReportAllocs()
-	for b.Loop() {
-		jobs, total, err := parseSearch(payload)
-		if err != nil {
-			b.Fatal(err)
-		}
-		if len(jobs) != 25 || total != 100 {
-			b.Fatalf("jobs=%d total=%d", len(jobs), total)
-		}
-	}
-}
-
-func benchmarkSearchPayload() []byte {
-	var elements, included strings.Builder
-	for i := 1; i <= 25; i++ {
-		id := strconv.Itoa(100000 + i)
-		urn := "urn:li:fsd_jobPosting:" + id
-		if i > 1 {
-			elements.WriteByte(',')
-			included.WriteByte(',')
-		}
-		elements.WriteString(`{"*jobPosting":"` + urn + `"}`)
-		included.WriteString(`{"entityUrn":"` + urn + `","title":"Senior Go Developer ` + id + `","formattedLocation":"Vancouver, Canada (Remote)"}`)
-	}
-	return []byte(`{"data":{"jobsDashJobCardsByJobSearch":{"paging":{"total":100},"elements":[` + elements.String() + `]}},"included":[` + included.String() + `]}`)
 }
