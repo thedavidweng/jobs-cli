@@ -144,6 +144,16 @@ func TestSearchGraphQLError(t *testing.T) {
 	}
 }
 
+func TestSearchGraphQLErrorWinsOverPayloadDrift(t *testing.T) {
+	body := `{"data":{"jobSearch":42},"errors":[{"message":"Invalid cursor token"}]}`
+	r := &recorder{t: t, respond: func(int) *http.Response { return testutil.JSONResponse(http.StatusOK, body) }}
+	_, err := newSource(r).Search(context.Background(), searchKeywords())
+	e := requireErrorCode(t, err, joberrors.APIError)
+	if !strings.Contains(e.Message, "Invalid cursor token") {
+		t.Errorf("message = %q, want the GraphQL error message", e.Message)
+	}
+}
+
 func TestSearchSchemaDrift(t *testing.T) {
 	cases := []struct {
 		name string

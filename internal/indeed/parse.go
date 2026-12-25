@@ -14,6 +14,9 @@ import (
 func parseSearchResponse(body []byte, marketCountry string, includeDiagnostics bool) ([]domain.Job, string, *joberrors.Error) {
 	envelope, err := decodeSearchEnvelope(body)
 	if err != nil {
+		if failure := graphQLFailureFromBody(body); failure != nil {
+			return nil, "", failure
+		}
 		if json.Valid(body) {
 			return nil, "", schemaDrift("jobSearch payload could not be decoded: " + err.Error())
 		}
@@ -61,6 +64,9 @@ func jobsFromResults(results []searchEdge, marketCountry string, includeDiagnost
 func parseDetailResponse(body []byte, key, marketCountry string, includeDiagnostics bool) (*domain.Job, *joberrors.Error) {
 	envelope, err := decodeDetailEnvelope(body)
 	if err != nil {
+		if failure := graphQLFailureFromBody(body); failure != nil {
+			return nil, failure
+		}
 		if json.Valid(body) {
 			return nil, schemaDrift("jobData payload could not be decoded: " + err.Error())
 		}
@@ -95,6 +101,16 @@ func parseDetailResponse(body []byte, key, marketCountry string, includeDiagnost
 		false,
 		nil,
 	)
+}
+
+func graphQLFailureFromBody(body []byte) *joberrors.Error {
+	var envelope struct {
+		Errors []graphQLError `json:"errors"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		return nil
+	}
+	return graphQLFailure(envelope.Errors)
 }
 
 func graphQLFailure(errs []graphQLError) *joberrors.Error {
