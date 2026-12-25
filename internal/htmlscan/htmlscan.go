@@ -201,7 +201,16 @@ func Parse(b []byte) (*Node, error) {
 					quote = 0
 				}
 			case c == '"' || c == '\'':
-				quote = c
+				// a quote only opens a quoted section at the start of an
+				// attribute value; elsewhere (unquoted values, tag or attribute
+				// names) it is an ordinary character.
+				k := end - 1
+				for k > pos && isSpace(b[k]) {
+					k--
+				}
+				if b[k] == '=' {
+					quote = c
+				}
 			case c == '>':
 				goto tagScanned
 			}

@@ -130,3 +130,14 @@ func TestUnicodeWhitespaceCollapses(t *testing.T) {
 		t.Fatalf("text = %q", got)
 	}
 }
+
+func TestQuoteInsideUnquotedValueDoesNotSwallow(t *testing.T) {
+	doc := parse(t, `<a title=It's><span>after</span></a>`)
+	if Text(doc) != "after" {
+		t.Fatalf("text = %q", Text(doc))
+	}
+	doc2 := parse(t, `<a href = "x?a=1&gt;b=2">link</a> <p>end</p>`)
+	if Attr(Tag(doc2, "a"), "href") != "x?a=1>b=2" || Text(doc2) != "link end" {
+		t.Fatalf("spaced equals: %q %q", Attr(Tag(doc2, "a"), "href"), Text(doc2))
+	}
+}
