@@ -89,6 +89,10 @@ func openFileOp(name string, attachment *domain.Attachment) (partOp, error) {
 	if err != nil {
 		return partOp{}, errors.New(errors.ApplicationIncomplete, fmt.Sprintf("%s file %s is not readable", name, attachment.Path), errors.CatValidation, false, err)
 	}
+	if info, statErr := file.Stat(); statErr != nil || info.IsDir() {
+		_ = file.Close()
+		return partOp{}, errors.New(errors.ApplicationIncomplete, fmt.Sprintf("%s file %s is not readable", name, attachment.Path), errors.CatValidation, false, statErr)
+	}
 	filename := strings.TrimSpace(attachment.Filename)
 	if filename == "" {
 		filename = filepath.Base(attachment.Path)
