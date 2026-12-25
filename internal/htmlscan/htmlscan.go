@@ -8,6 +8,8 @@ package htmlscan
 
 import (
 	"strings"
+	"unicode"
+	"unicode/utf8"
 	"unsafe"
 )
 
@@ -188,11 +190,24 @@ func Parse(b []byte) (*Node, error) {
 			pos++
 			continue
 		}
-		// open tag
+		// open tag: scan for '>' respecting quoted attribute values
 		end := pos + 1
-		for end < n && b[end] != '>' {
+		var quote byte
+		for end < n {
+			c := b[end]
+			switch {
+			case quote != 0:
+				if c == quote {
+					quote = 0
+				}
+			case c == '"' || c == '\'':
+				quote = c
+			case c == '>':
+				goto tagScanned
+			}
 			end++
 		}
+	tagScanned:
 		selfClosing := false
 		tagEnd := end
 		if end > pos+1 && b[end-1] == '/' {
@@ -343,7 +358,7 @@ func (p *parser) parseTag(inside []byte) (string, []Attribute) {
 				}
 			} else {
 				valStart := pos
-				for pos < n && !isSpace(inside[pos]) && inside[pos] != '/' {
+				for pos < n && !isSpace(inside[pos]) {
 					pos++
 				}
 				value = byteString(inside[valStart:pos])
@@ -608,12 +623,12 @@ type textState struct {
 func (t *textState) write(s string) {
 	i := 0
 	for i < len(s) {
-		c := s[i]
-		if c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if unicode.IsSpace(r) {
 			if t.started {
 				t.pending = true
 			}
-			i++
+			i += size
 			continue
 		}
 		if t.pending {
@@ -622,11 +637,11 @@ func (t *textState) write(s string) {
 		}
 		start := i
 		for i < len(s) {
-			c = s[i]
-			if c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' {
+			r, size = utf8.DecodeRuneInString(s[i:])
+			if unicode.IsSpace(r) {
 				break
 			}
-			i++
+			i += size
 		}
 		t.b.WriteString(s[start:i])
 		t.started = true

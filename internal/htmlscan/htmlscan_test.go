@@ -102,3 +102,31 @@ func TestSelfClosingAndUppercase(t *testing.T) {
 		t.Fatalf("text = %q", got)
 	}
 }
+
+func TestQuotedAttributeWithGtAndSlash(t *testing.T) {
+	doc := parse(t, `<a href="x?a=1&gt;b=2">link</a><a href="/jobs/x/">slash</a>`)
+	links := Nodes(doc, func(n *Node) bool { return n.Data == "a" })
+	if len(links) != 2 {
+		t.Fatalf("links = %d", len(links))
+	}
+	if got := Attr(links[1], "href"); got != "/jobs/x/" {
+		t.Fatalf("trailing slash href = %q", got)
+	}
+	if Text(links[0]) != "link" || Text(links[1]) != "slash" {
+		t.Fatalf("text: %q %q", Text(links[0]), Text(links[1]))
+	}
+}
+
+func TestUnquotedAttributeKeepsSlash(t *testing.T) {
+	doc := parse(t, `<a href=/jobs/view>x</a>`)
+	if got := Attr(Tag(doc, "a"), "href"); got != "/jobs/view" {
+		t.Fatalf("unquoted href = %q", got)
+	}
+}
+
+func TestUnicodeWhitespaceCollapses(t *testing.T) {
+	doc := parse(t, `<span>work</span><span>&nbsp;from home</span>`)
+	if got := Text(doc); got != "work from home" {
+		t.Fatalf("text = %q", got)
+	}
+}
