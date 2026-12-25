@@ -11,9 +11,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/thedavidweng/jobs-cli/v2/internal/htmlscan"
 	"github.com/thedavidweng/jobs-cli/v2/internal/httpclient"
-
-	"golang.org/x/net/html"
 
 	"github.com/thedavidweng/jobs-cli/v2/internal/domain"
 	joberrors "github.com/thedavidweng/jobs-cli/v2/internal/errors"
@@ -56,7 +55,7 @@ func (s *Source) Search(ctx context.Context, req *domain.SearchRequest) (*domain
 	if len(bytes.TrimSpace(body)) == 0 {
 		return partition(start, 0, nil), nil
 	}
-	doc, err := html.Parse(bytes.NewReader(body))
+	doc, err := htmlscan.Parse(body)
 	if err != nil {
 		return nil, schemaChanged("LinkedIn Guest returned unparsable HTML")
 	}
