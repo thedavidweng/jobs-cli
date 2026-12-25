@@ -372,9 +372,9 @@ func (s *jsonScanner) job() (*jobNode, error) {
 		var err error
 		switch key {
 		case "key":
-			out.Key, err = s.string()
+			out.Key, err = s.stringValue()
 		case "title":
-			out.Title, err = s.string()
+			out.Title, err = s.stringValue()
 		case "datePublished":
 			out.DatePublished, err = s.optionalInt64()
 		case "description":
@@ -554,9 +554,9 @@ func (s *jsonScanner) attribute() (attributeNode, error) {
 		var err error
 		switch key {
 		case "key":
-			out.Key, err = s.string()
+			out.Key, err = s.stringValue()
 		case "label":
-			out.Label, err = s.string()
+			out.Label, err = s.stringValue()
 		default:
 			err = s.skipValue()
 		}
@@ -646,7 +646,7 @@ func (s *jsonScanner) errors() ([]graphQLError, error) {
 				return s.skipValue()
 			}
 			var err error
-			item.Message, err = s.string()
+			item.Message, err = s.stringValue()
 			return err
 		})
 		if err != nil {
@@ -668,6 +668,13 @@ func (s *jsonScanner) optionalObject[T any](parse func() (T, error)) (T, error) 
 		return zero, nil
 	}
 	return parse()
+}
+
+func (s *jsonScanner) stringValue() (string, error) {
+	if s.null() {
+		return "", nil
+	}
+	return s.string()
 }
 
 func (s *jsonScanner) optionalStringValue() (*string, error) {

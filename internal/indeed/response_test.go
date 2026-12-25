@@ -175,6 +175,18 @@ func TestSearchSchemaDrift(t *testing.T) {
 	}
 }
 
+func TestSearchNullAttributeStringsAreEmpty(t *testing.T) {
+	body := `{"data":{"jobSearch":{"pageInfo":{"nextCursor":null},"results":[{"job":{"key":"a","title":"Job A","attributes":[{"key":null,"label":null}]}}]}}}`
+	r := &recorder{t: t, respond: func(int) *http.Response { return testutil.JSONResponse(http.StatusOK, body) }}
+	partition, err := newSource(r).Search(context.Background(), searchKeywords())
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	if len(partition.Jobs) != 1 || partition.Jobs[0].SourceJobID != "a" {
+		t.Fatalf("jobs = %+v", partition.Jobs)
+	}
+}
+
 func TestSearchValidatesRequest(t *testing.T) {
 	cases := []struct {
 		name string
