@@ -46,9 +46,10 @@ type detailPipeline struct {
 }
 
 func newDetailPipeline(ctx context.Context, hydrate func(context.Context, *domain.Job) (*domain.Job, error)) *detailPipeline {
+	parent := ctx
 	ctx, cancel := context.WithCancel(ctx)
 	p := &detailPipeline{
-		parent:  ctx,
+		parent:  parent,
 		ctx:     ctx,
 		cancel:  cancel,
 		in:      make(chan pipeJob),
