@@ -98,7 +98,7 @@ func (a *App) runApplySubmit(cmd *cobra.Command, f *applySubmitFlags) error {
 		return gateErr
 	}
 
-	submitted, serr := provider.Submit(ctx, &domain.SubmitRequest{Job: job, Target: prepared.Application, Artifact: prepared})
+	submitted, serr := provider.Submit(ctx, &domain.SubmitRequest{Job: job, Target: prepared.Application, Artifact: prepared, Inspection: inspection})
 	if serr != nil {
 		return joberrors.From(serr)
 	}

@@ -1,12 +1,13 @@
 package cli
 
 import (
-	"crypto/sha256"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,13 +31,24 @@ type applyPrepareFlags struct {
 }
 
 type prepareInput struct {
-	candidateKeys map[string]json.RawMessage
-	ResumeJSON    json.RawMessage            `json:"-"`
-	Candidate     domain.Candidate           `json:"candidate"`
-	Answers       []domain.ApplicationAnswer `json:"answers"`
-	Attachments   []domain.Attachment        `json:"attachments"`
-	Resume        string                     `json:"resume"`
-	CoverLetter   string                     `json:"cover_letter"`
+	candidateKeys   map[string]json.RawMessage
+	candidateValues map[string]json.RawMessage
+	candidateRaw    json.RawMessage
+	ResumeJSON      json.RawMessage            `json:"-"`
+	Candidate       domain.Candidate           `json:"candidate"`
+	Answers         []domain.ApplicationAnswer `json:"answers"`
+	Attachments     []domain.Attachment        `json:"attachments"`
+	Resume          string                     `json:"resume"`
+	CoverLetter     string                     `json:"cover_letter"`
+}
+
+type prepareInputWire struct {
+	Candidate   json.RawMessage            `json:"candidate"`
+	Answers     []domain.ApplicationAnswer `json:"answers"`
+	Attachments []domain.Attachment        `json:"attachments"`
+	Resume      string                     `json:"resume"`
+	CoverLetter string                     `json:"cover_letter"`
+	ResumeJSON  json.RawMessage            `json:"resume_json"`
 }
 
 func applyPrepareCmd(a *App) *cobra.Command {
@@ -199,7 +211,19 @@ func (a *App) prepareInputs(f *applyPrepareFlags) (prepareInput, *joberrors.Erro
 	if f.resumeJSON == "" && f.answersFile == "" && f.manifestFile == "" && f.resume == "" && f.coverLetter == "" {
 		return prepareInput{}, invalid("provide candidate input via --manifest, --answers, --resume, or --cover-letter")
 	}
+	decodeCandidateValues(&input)
 	return input, nil
+}
+
+func decodeCandidateValues(input *prepareInput) {
+	if input.candidateValues == nil {
+		return
+	}
+	var candidate domain.Candidate
+	if err := json.Unmarshal(serializeKeyValues(input.candidateValues), &candidate); err == nil {
+		input.Candidate = candidate
+	}
+	input.candidateValues = nil
 }
 
 func parsePrepareInput(data []byte, flag string) (prepareInput, *joberrors.Error) {
@@ -214,24 +238,32 @@ func parsePrepareInput(data []byte, flag string) (prepareInput, *joberrors.Error
 		}
 		return prepareInput{Answers: answers}, nil
 	}
-	input := prepareInput{}
-	if err := json.Unmarshal(data, &input); err != nil {
+	var wire prepareInputWire
+	if err := json.Unmarshal(data, &wire); err != nil {
 		return prepareInput{}, invalid(flag + " is not valid JSON: " + err.Error())
 	}
-	var raw struct {
-		Candidate  map[string]json.RawMessage `json:"candidate"`
-		ResumeJSON json.RawMessage            `json:"resume_json"`
-	}
-	_ = json.Unmarshal(data, &raw)
-	if len(raw.ResumeJSON) > 0 {
+	if len(wire.ResumeJSON) > 0 {
 		return prepareInput{}, invalid(flag + " does not support embedded resume_json; use --resume-json <path>")
 	}
-	input.candidateKeys = raw.Candidate
-	if len(input.Answers) == 0 {
+	input := prepareInput{
+		candidateRaw: wire.Candidate,
+		Answers:      wire.Answers,
+		Attachments:  wire.Attachments,
+		Resume:       wire.Resume,
+		CoverLetter:  wire.CoverLetter,
+	}
+	if len(wire.Candidate) > 0 {
+		keys := map[string]json.RawMessage{}
+		if err := json.Unmarshal(wire.Candidate, &keys); err != nil {
+			return prepareInput{}, invalid(flag + " candidate is not a valid object: " + err.Error())
+		}
+		input.candidateKeys = keys
+	}
+	if len(input.Answers) == 0 && len(wire.Candidate) == 0 {
 		asMap := map[string]any{}
 		if err := json.Unmarshal(data, &asMap); err == nil {
 			if _, hasAnswers := asMap["answers"]; !hasAnswers {
-				if _, hasCandidate := asMap["candidate"]; !hasCandidate && !hasAttachmentKeys(asMap) {
+				if !hasAttachmentKeys(asMap) {
 					for key, value := range asMap {
 						input.Answers = append(input.Answers, domain.ApplicationAnswer{QuestionID: key, Value: value})
 					}
@@ -253,25 +285,24 @@ func hasAttachmentKeys(raw map[string]any) bool {
 
 func mergePrepareInput(base, override *prepareInput) {
 	// Merge explicit candidate keys, including intentionally empty values.
-	baseData, _ := json.Marshal(base.Candidate)
-	overrideData, _ := json.Marshal(override.Candidate)
-	values := map[string]json.RawMessage{}
-	_ = json.Unmarshal(baseData, &values)
-	overrides := override.candidateKeys
-	if overrides == nil {
-		_ = json.Unmarshal(overrideData, &overrides)
+	if len(override.candidateKeys) > 0 {
+		fresh := base.candidateValues == nil && len(base.candidateRaw) == 0 && len(baseKeyValues(base)) == 0
+		if fresh {
+			base.candidateValues = override.candidateKeys
+			base.candidateKeys = override.candidateKeys
+		} else {
+			values := baseKeyValues(base)
+			if base.candidateKeys == nil {
+				base.candidateKeys = map[string]json.RawMessage{}
+			}
+			for key, value := range override.candidateKeys {
+				values[key] = value
+				base.candidateKeys[key] = value
+			}
+			base.candidateValues = values
+		}
+		base.candidateRaw = nil
 	}
-	if base.candidateKeys == nil {
-		base.candidateKeys = map[string]json.RawMessage{}
-	}
-	for key, value := range overrides {
-		values[key] = value
-		base.candidateKeys[key] = value
-	}
-	merged, _ := json.Marshal(values)
-	var candidate domain.Candidate
-	_ = json.Unmarshal(merged, &candidate)
-	base.Candidate = candidate
 	if len(override.Answers) > 0 {
 		base.Answers = override.Answers
 	}
@@ -284,6 +315,38 @@ func mergePrepareInput(base, override *prepareInput) {
 	if override.CoverLetter != "" {
 		base.CoverLetter = override.CoverLetter
 	}
+}
+
+func baseKeyValues(base *prepareInput) map[string]json.RawMessage {
+	if base.candidateValues != nil {
+		return base.candidateValues
+	}
+	values := map[string]json.RawMessage{}
+	if len(base.candidateRaw) > 0 {
+		_ = json.Unmarshal(base.candidateRaw, &values)
+		return values
+	}
+	if data, err := json.Marshal(base.Candidate); err == nil {
+		_ = json.Unmarshal(data, &values)
+	}
+	return values
+}
+
+func serializeKeyValues(values map[string]json.RawMessage) []byte {
+	var buf bytes.Buffer
+	buf.WriteByte('{')
+	first := true
+	for key, value := range values {
+		if !first {
+			buf.WriteByte(',')
+		}
+		first = false
+		buf.WriteString(strconv.Quote(key))
+		buf.WriteByte(':')
+		buf.Write(value)
+	}
+	buf.WriteByte('}')
+	return buf.Bytes()
 }
 
 func collectAttachments(input *prepareInput, f *applyPrepareFlags) ([]domain.Attachment, *joberrors.Error) {
@@ -338,12 +401,12 @@ func attachmentFromFile(kind, path string) (domain.Attachment, *joberrors.Error)
 	if err != nil {
 		return domain.Attachment{}, joberrors.New(joberrors.ApplicationIncomplete, fmt.Sprintf("%s file %s is not readable", kind, path), joberrors.CatValidation, false, err)
 	}
-	data, err := os.ReadFile(path)
+	hash, err := artifact.SHA256File(path)
 	if err != nil {
 		return domain.Attachment{}, invalid("read attachment: " + err.Error())
 	}
 	return domain.Attachment{
-		SHA256:      fmt.Sprintf("%x", sha256.Sum256(data)),
+		SHA256:      hash,
 		Kind:        kind,
 		Path:        path,
 		Filename:    filepath.Base(path),

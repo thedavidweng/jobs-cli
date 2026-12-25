@@ -1,9 +1,9 @@
 package greenhouse
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -115,44 +115,98 @@ func (p *Provider) Submit(ctx context.Context, req *domain.SubmitRequest) (*doma
 	if p.APIKey == "" || p.Board != token {
 		return nil, errors.New(errors.AuthRequired, "Greenhouse submission requires an employer Job Board API key scoped to board "+token, errors.CatAuth, false, nil)
 	}
-	detail, err := p.fetchJob(ctx, token, jobID)
+	var normalizedFields []domain.ApplicationField
+	var normalizedQuestions []domain.ApplicationQuestion
+	var acceptsResume, acceptsCover bool
+	if inspectionReusable(req.Inspection, &req.Target, &req.Artifact) {
+		normalizedFields = req.Inspection.Fields
+		normalizedQuestions = req.Inspection.Questions
+		acceptsResume = req.Inspection.AcceptsResume
+		acceptsCover = req.Inspection.AcceptsCoverLetter
+	} else {
+		detail, err := p.fetchJob(ctx, token, jobID)
+		if err != nil {
+			return nil, err
+		}
+		normalizedFields, normalizedQuestions, acceptsResume, acceptsCover = normalizeQuestions(detail.Questions)
+	}
+
+	ops, err := planApplication(&req.Artifact, normalizedFields, normalizedQuestions, acceptsResume, acceptsCover)
 	if err != nil {
 		return nil, err
 	}
-	fields, questions, acceptsResume, acceptsCover := normalizeQuestions(detail.Questions)
 
-	var body bytes.Buffer
-	writer := multipart.NewWriter(&body)
-	if err := writeApplication(writer, &req.Artifact, fields, questions, acceptsResume, acceptsCover); err != nil {
-		_ = writer.Close()
-		return nil, err
-	}
-	if err := writer.Close(); err != nil {
-		return nil, errors.New(errors.InternalError, "encode greenhouse application: "+err.Error(), errors.CatInternal, false, err)
-	}
+	pipeReader, pipeWriter := io.Pipe()
+	writer := multipart.NewWriter(pipeWriter)
+	encoded := make(chan error, 1)
+	go func() {
+		defer closeOps(ops)
+		err := writePlan(writer, ops)
+		if err == nil {
+			if closeErr := writer.Close(); closeErr != nil {
+				err = errors.New(errors.InternalError, "encode greenhouse application: "+closeErr.Error(), errors.CatInternal, false, closeErr)
+			}
+		}
+		if err != nil {
+			_ = pipeWriter.CloseWithError(err)
+		} else {
+			_ = pipeWriter.Close()
+		}
+		encoded <- err
+	}()
 
 	endpoint := baseURL + "/v1/boards/" + url.PathEscape(token) + "/jobs/" + url.PathEscape(jobID)
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, &body)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, pipeReader)
 	if err != nil {
+		_ = pipeReader.Close()
+		drainEncoded(encoded)
 		return nil, errors.New(errors.InternalError, "build greenhouse submission request: "+err.Error(), errors.CatInternal, false, err)
 	}
 	httpReq.SetBasicAuth(p.APIKey, "")
 	httpReq.Header.Set("Content-Type", writer.FormDataContentType())
 	httpReq.Header.Set("Accept", "application/json")
 	httpReq.Header.Set("User-Agent", userAgent)
-	httpReq.ContentLength = int64(body.Len())
 
 	resp, err := p.client().Do(httpReq)
 	if err != nil {
+		_ = pipeReader.Close()
+		drainEncoded(encoded)
 		return nil, errors.New(errors.NetworkUnreachable,
 			"greenhouse submission failed in transit and was not retried; the application may or may not have been received",
 			errors.CatNetwork, false, err)
 	}
 	defer resp.Body.Close()
+	_ = pipeReader.Close()
+	encodeErr := <-encoded
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, responseError(resp, "greenhouse submission")
 	}
+	if encodeErr != nil {
+		return nil, encodeErr
+	}
 	return parseReceipt(resp)
+}
+
+func drainEncoded(encoded <-chan error) {
+	<-encoded //nolint:errcheck // drained intentionally; the result is decided by the response path
+}
+
+func inspectionReusable(inspection *domain.ApplicationInspection, target *domain.ApplicationTarget, prepared *domain.ApplicationArtifact) bool {
+	if inspection == nil || inspection.Provider != domain.ProviderGreenhouse {
+		return false
+	}
+	if inspection.Fingerprint == "" || prepared.Fingerprint == "" || inspection.Fingerprint != prepared.Fingerprint {
+		return false
+	}
+	if target.URL != "" && inspection.Application.URL != "" && target.URL != inspection.Application.URL {
+		return false
+	}
+	tokenA, jobA, errA := boardIdentifiers(target)
+	tokenB, jobB, errB := boardIdentifiers(&inspection.Application)
+	if errA != nil || errB != nil {
+		return false
+	}
+	return tokenA == tokenB && jobA == jobB
 }
 
 func (p *Provider) fetchJob(ctx context.Context, token, jobID string) (jobDetail, error) {

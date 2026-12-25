@@ -17,9 +17,10 @@ type InspectRequest struct {
 }
 
 type SubmitRequest struct {
-	Job      Job
-	Target   ApplicationTarget
-	Artifact ApplicationArtifact
+	Job        Job
+	Target     ApplicationTarget
+	Artifact   ApplicationArtifact
+	Inspection *ApplicationInspection
 }
 
 type ApplyProvider interface {

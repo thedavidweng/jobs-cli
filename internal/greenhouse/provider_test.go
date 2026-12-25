@@ -654,3 +654,87 @@ func TestGreenhouseErrorDetail(t *testing.T) {
 		}
 	})
 }
+
+func reuseFixture(t *testing.T) (provider *greenhouse.Provider, gets *int, req *domain.SubmitRequest) {
+	t.Helper()
+	dir := t.TempDir()
+	resume := filepath.Join(dir, "resume.pdf")
+	if err := os.WriteFile(resume, []byte("resume-bytes"), 0o600); err != nil {
+		t.Fatalf("write resume: %v", err)
+	}
+	getCount := 0
+	client := newClient(func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodGet {
+			getCount++
+		}
+		if req.Method == http.MethodPost {
+			_, _ = io.ReadAll(req.Body)
+			return jsonResponse(http.StatusOK, `{"id":987654321,"success":true}`), nil
+		}
+		return jsonResponse(http.StatusOK, jobSchema), nil
+	})
+	provider = &greenhouse.Provider{Client: client, Board: "acme", APIKey: "fixture-key"}
+	target := greenhouseTarget()
+	prepared := domain.ApplicationArtifact{
+		Provider:    domain.ProviderGreenhouse,
+		Application: target,
+		Candidate:   domain.Candidate{FirstName: "Ada", LastName: "Lovelace", Email: "ada@example.com"},
+		Answers:     []domain.ApplicationAnswer{{QuestionID: "question_36622854002", Value: "Because"}},
+		Attachments: []domain.Attachment{{Kind: "resume", Path: resume, Filename: "resume.pdf"}},
+	}
+	return provider, &getCount, &domain.SubmitRequest{Target: target, Artifact: prepared}
+}
+
+func inspectForReuse(t *testing.T, provider *greenhouse.Provider, target *domain.ApplicationTarget) *domain.ApplicationInspection {
+	t.Helper()
+	inspection, err := provider.Inspect(context.Background(), &domain.InspectRequest{Target: *target})
+	if err != nil {
+		t.Fatalf("inspect: %v", err)
+	}
+	return inspection
+}
+
+func TestSubmitReusesMatchingInspectionWithoutSecondGet(t *testing.T) {
+	provider, gets, req := reuseFixture(t)
+	inspection := inspectForReuse(t, provider, &req.Target)
+	baseline := *gets
+	req.Artifact.Fingerprint = inspection.Fingerprint
+	req.Inspection = inspection
+	if _, err := provider.Submit(context.Background(), req); err != nil {
+		t.Fatalf("submit: %v", err)
+	}
+	if *gets != baseline {
+		t.Fatalf("gets = %d, want %d (inspection reused, no metadata refetch)", *gets, baseline)
+	}
+}
+
+func TestSubmitRefetchesWhenFingerprintDiffers(t *testing.T) {
+	provider, gets, req := reuseFixture(t)
+	inspection := inspectForReuse(t, provider, &req.Target)
+	baseline := *gets
+	req.Artifact.Fingerprint = "sha256:stale"
+	req.Inspection = inspection
+	if _, err := provider.Submit(context.Background(), req); err != nil {
+		t.Fatalf("submit: %v", err)
+	}
+	if *gets != baseline+1 {
+		t.Fatalf("gets = %d, want %d (stale fingerprint refetches)", *gets, baseline+1)
+	}
+}
+
+func TestSubmitRefetchesWhenInspectionTargetDiffers(t *testing.T) {
+	provider, gets, req := reuseFixture(t)
+	inspection := inspectForReuse(t, provider, &req.Target)
+	baseline := *gets
+	req.Artifact.Fingerprint = inspection.Fingerprint
+	other := *inspection
+	other.Application.ProviderJobID = "1111111111"
+	other.Application.URL = "https://boards.greenhouse.io/acme/jobs/1111111111"
+	req.Inspection = &other
+	if _, err := provider.Submit(context.Background(), req); err != nil {
+		t.Fatalf("submit: %v", err)
+	}
+	if *gets != baseline+1 {
+		t.Fatalf("gets = %d, want %d (mismatched target refetches)", *gets, baseline+1)
+	}
+}
