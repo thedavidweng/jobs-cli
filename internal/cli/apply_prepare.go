@@ -211,19 +211,23 @@ func (a *App) prepareInputs(f *applyPrepareFlags) (prepareInput, *joberrors.Erro
 	if f.resumeJSON == "" && f.answersFile == "" && f.manifestFile == "" && f.resume == "" && f.coverLetter == "" {
 		return prepareInput{}, invalid("provide candidate input via --manifest, --answers, --resume, or --cover-letter")
 	}
-	decodeCandidateValues(&input)
+	if derr := decodeCandidateValues(&input); derr != nil {
+		return prepareInput{}, derr
+	}
 	return input, nil
 }
 
-func decodeCandidateValues(input *prepareInput) {
+func decodeCandidateValues(input *prepareInput) *joberrors.Error {
 	if input.candidateValues == nil {
-		return
+		return nil
 	}
 	var candidate domain.Candidate
-	if err := json.Unmarshal(serializeKeyValues(input.candidateValues), &candidate); err == nil {
-		input.Candidate = candidate
+	if err := json.Unmarshal(serializeKeyValues(input.candidateValues), &candidate); err != nil {
+		return invalid("candidate is not valid after merging overrides: " + err.Error())
 	}
+	input.Candidate = candidate
 	input.candidateValues = nil
+	return nil
 }
 
 func parsePrepareInput(data []byte, flag string) (prepareInput, *joberrors.Error) {
@@ -286,7 +290,7 @@ func hasAttachmentKeys(raw map[string]any) bool {
 func mergePrepareInput(base, override *prepareInput) {
 	// Merge explicit candidate keys, including intentionally empty values.
 	if len(override.candidateKeys) > 0 {
-		fresh := base.candidateValues == nil && len(base.candidateRaw) == 0 && len(baseKeyValues(base)) == 0
+		fresh := base.candidateValues == nil && len(base.candidateRaw) == 0 && candidateEmpty(&base.Candidate)
 		if fresh {
 			base.candidateValues = override.candidateKeys
 			base.candidateKeys = override.candidateKeys
@@ -317,6 +321,25 @@ func mergePrepareInput(base, override *prepareInput) {
 	}
 }
 
+func hasCaseCollision(keys []string) bool {
+	seen := make(map[string]bool, len(keys))
+	for _, key := range keys {
+		folded := strings.ToLower(key)
+		if seen[folded] {
+			return true
+		}
+		seen[folded] = true
+	}
+	return false
+}
+
+func candidateEmpty(c *domain.Candidate) bool {
+	return c.FullName == "" && c.FirstName == "" && c.LastName == "" && c.Email == "" &&
+		c.Phone == "" && c.Location == "" && c.LinkedIn == "" && c.Website == "" &&
+		len(c.Address) == 0 && len(c.Work) == 0 && len(c.Education) == 0 &&
+		len(c.Skills) == 0 && len(c.Languages) == 0 && len(c.Certificates) == 0
+}
+
 func baseKeyValues(base *prepareInput) map[string]json.RawMessage {
 	if base.candidateValues != nil {
 		return base.candidateValues
@@ -335,15 +358,20 @@ func baseKeyValues(base *prepareInput) map[string]json.RawMessage {
 func serializeKeyValues(values map[string]json.RawMessage) []byte {
 	var buf bytes.Buffer
 	buf.WriteByte('{')
-	first := true
-	for key, value := range values {
-		if !first {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	if hasCaseCollision(keys) {
+		slices.Sort(keys)
+	}
+	for index, key := range keys {
+		if index > 0 {
 			buf.WriteByte(',')
 		}
-		first = false
 		buf.WriteString(strconv.Quote(key))
 		buf.WriteByte(':')
-		buf.Write(value)
+		buf.Write(values[key])
 	}
 	buf.WriteByte('}')
 	return buf.Bytes()

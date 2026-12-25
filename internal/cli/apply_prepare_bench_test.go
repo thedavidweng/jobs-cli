@@ -72,7 +72,9 @@ func BenchmarkPrepareParseMerge(b *testing.B) {
 			b.Fatal(perr)
 		}
 		mergePrepareInput(&input, &extra)
-		decodeCandidateValues(&input)
+		if err := decodeCandidateValues(&input); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 
