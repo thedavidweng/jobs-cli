@@ -144,6 +144,16 @@ func TestSearchGraphQLError(t *testing.T) {
 	}
 }
 
+func TestSearchGraphQLErrorWinsOverPayloadDrift(t *testing.T) {
+	body := `{"data":{"jobSearch":42},"errors":[{"message":"Invalid cursor token"}]}`
+	r := &recorder{t: t, respond: func(int) *http.Response { return testutil.JSONResponse(http.StatusOK, body) }}
+	_, err := newSource(r).Search(context.Background(), searchKeywords())
+	e := requireErrorCode(t, err, joberrors.APIError)
+	if !strings.Contains(e.Message, "Invalid cursor token") {
+		t.Errorf("message = %q, want the GraphQL error message", e.Message)
+	}
+}
+
 func TestSearchSchemaDrift(t *testing.T) {
 	cases := []struct {
 		name string
@@ -172,6 +182,18 @@ func TestSearchSchemaDrift(t *testing.T) {
 				t.Fatalf("schema drift must not normalize into a partition: %+v", partition)
 			}
 		})
+	}
+}
+
+func TestSearchNullAttributeStringsAreEmpty(t *testing.T) {
+	body := `{"data":{"jobSearch":{"pageInfo":{"nextCursor":null},"results":[{"job":{"key":"a","title":"Job A","attributes":[{"key":null,"label":null}]}}]}}}`
+	r := &recorder{t: t, respond: func(int) *http.Response { return testutil.JSONResponse(http.StatusOK, body) }}
+	partition, err := newSource(r).Search(context.Background(), searchKeywords())
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	if len(partition.Jobs) != 1 || partition.Jobs[0].SourceJobID != "a" {
+		t.Fatalf("jobs = %+v", partition.Jobs)
 	}
 }
 

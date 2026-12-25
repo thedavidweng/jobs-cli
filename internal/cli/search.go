@@ -99,7 +99,7 @@ func (a *App) runSearch(cmd *cobra.Command, f *searchFlags) error {
 		wg.Add(1)
 		go func(index int, source domain.Source) {
 			defer wg.Done()
-			results[index] = searchOne(ctx, reg, source, f, mkt, marketErr)
+			results[index] = searchOne(ctx, reg, source, f, mkt, marketErr, a.full)
 		}(i, name)
 	}
 	wg.Wait()
@@ -149,21 +149,22 @@ type partResult struct {
 // searchOne runs one Source. A market-scoped Source searches the resolved
 // market, or fails its own partition when none resolved; other Sources never
 // see a market.
-func searchOne(ctx context.Context, reg *registry.Registry, source domain.Source, f *searchFlags, mkt *domain.Market, marketErr *joberrors.Error) partResult {
+func searchOne(ctx context.Context, reg *registry.Registry, source domain.Source, f *searchFlags, mkt *domain.Market, marketErr *joberrors.Error, includeDiagnostics bool) partResult {
 	adapter, aerr := reg.Source(source, f.authenticated)
 	if aerr != nil {
 		return failedPartition(source, nil, aerr)
 	}
 	req := &domain.SearchRequest{
-		Keywords:      f.query,
-		Location:      f.location,
-		Radius:        f.radius,
-		Remote:        remoteFilter(f),
-		Sort:          f.sort,
-		Limit:         f.limit,
-		Offset:        f.offset,
-		Cursor:        f.cursor,
-		Authenticated: f.authenticated,
+		Keywords:           f.query,
+		Location:           f.location,
+		Radius:             f.radius,
+		Remote:             remoteFilter(f),
+		Sort:               f.sort,
+		Limit:              f.limit,
+		Offset:             f.offset,
+		Cursor:             f.cursor,
+		Authenticated:      f.authenticated,
+		IncludeDiagnostics: includeDiagnostics,
 	}
 	if source.MarketScoped() {
 		if marketErr != nil {

@@ -365,9 +365,10 @@ func TestSearchNormalizesVerifiedResponseShape(t *testing.T) {
 func TestSearchPreservesAttributesAndProviderPayloadAsDiagnostics(t *testing.T) {
 	r := &recorder{t: t, respond: func(int) *http.Response { return fixtureResponse(t, "search.json") }}
 	partition, err := newSource(r).Search(context.Background(), &domain.SearchRequest{
-		Keywords: "software engineer",
-		Location: "Vancouver, BC",
-		Market:   usMarket(),
+		Keywords:           "software engineer",
+		Location:           "Vancouver, BC",
+		Market:             usMarket(),
+		IncludeDiagnostics: true,
 	})
 	if err != nil {
 		t.Fatalf("search: %v", err)
@@ -389,12 +390,28 @@ func TestSearchPreservesAttributesAndProviderPayloadAsDiagnostics(t *testing.T) 
 	}
 }
 
-func TestSearchJobsUseTheDomainContractOnly(t *testing.T) {
+func TestSearchDiagnosticsAreOptIn(t *testing.T) {
 	r := &recorder{t: t, respond: func(int) *http.Response { return fixtureResponse(t, "search.json") }}
 	partition, err := newSource(r).Search(context.Background(), &domain.SearchRequest{
 		Keywords: "software engineer",
 		Location: "Vancouver, BC",
 		Market:   usMarket(),
+	})
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	if partition.Jobs[0].Diagnostics != nil {
+		t.Fatalf("diagnostics present without opt-in: %+v", partition.Jobs[0].Diagnostics)
+	}
+}
+
+func TestSearchJobsUseTheDomainContractOnly(t *testing.T) {
+	r := &recorder{t: t, respond: func(int) *http.Response { return fixtureResponse(t, "search.json") }}
+	partition, err := newSource(r).Search(context.Background(), &domain.SearchRequest{
+		Keywords:           "software engineer",
+		Location:           "Vancouver, BC",
+		Market:             usMarket(),
+		IncludeDiagnostics: true,
 	})
 	if err != nil {
 		t.Fatalf("search: %v", err)

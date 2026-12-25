@@ -27,7 +27,7 @@ func (s *Source) Search(ctx context.Context, req *domain.SearchRequest) (*domain
 	if err != nil {
 		return nil, err
 	}
-	jobs, nextCursor, perr := parseSearchResponse(body, req.Market.Country)
+	jobs, nextCursor, perr := parseSearchResponse(body, req.Market.Country, req.IncludeDiagnostics)
 	if perr != nil {
 		return nil, perr
 	}
@@ -52,7 +52,7 @@ func (s *Source) Detail(ctx context.Context, req *domain.DetailRequest) (*domain
 	if err != nil {
 		return nil, err
 	}
-	job, perr := parseDetailResponse(body, key, detailMarket.Country)
+	job, perr := parseDetailResponse(body, key, detailMarket.Country, req.IncludeDiagnostics)
 	if perr != nil {
 		return nil, perr
 	}

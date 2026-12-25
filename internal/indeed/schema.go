@@ -1,14 +1,17 @@
 package indeed
 
-import "encoding/json"
-
 type graphQLRequest struct {
 	Query string `json:"query"`
 }
 
-type graphQLResponse struct {
-	Data   json.RawMessage `json:"data"`
-	Errors []graphQLError  `json:"errors"`
+type searchGraphQLResponse struct {
+	Data   *searchPayload `json:"data"`
+	Errors []graphQLError `json:"errors"`
+}
+
+type detailGraphQLResponse struct {
+	Data   *detailPayload `json:"data"`
+	Errors []graphQLError `json:"errors"`
 }
 
 type graphQLError struct {

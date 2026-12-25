@@ -68,7 +68,7 @@ func (a *App) loadJob(ctx context.Context, jobID string, authenticated bool) (*d
 	if aerr != nil {
 		return nil, aerr
 	}
-	job, derr := adapter.Detail(ctx, &domain.DetailRequest{SourceJobID: sourceJobID, Authenticated: authenticated})
+	job, derr := adapter.Detail(ctx, &domain.DetailRequest{SourceJobID: sourceJobID, Authenticated: authenticated, IncludeDiagnostics: a.full})
 	if derr != nil {
 		return nil, joberrors.From(derr)
 	}
