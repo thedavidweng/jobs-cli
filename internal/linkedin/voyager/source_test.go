@@ -193,6 +193,17 @@ func TestSearchResolvesIncludedEntityReferences(t *testing.T) {
 	}
 }
 
+func TestSearchResolvesStringUnionReference(t *testing.T) {
+	payload := []byte(`{"data":{"jobsDashJobCardsByJobSearch":{"paging":{"total":1},"elements":[{"jobCardUnion":"urn:li:fsd_jobPosting:9999"}]}},"included":[{"entityUrn":"urn:li:fsd_jobPosting:9999","title":"Go Developer","formattedLocation":"Remote"}]}`)
+	jobs, total, err := parseSearch(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 1 || len(jobs) != 1 || jobs[0].SourceJobID != "9999" || jobs[0].Title != "Go Developer" {
+		t.Fatalf("jobs = %#v, total = %d", jobs, total)
+	}
+}
+
 func TestDetailAndEasyApplyParsing(t *testing.T) {
 	store := testStore(t)
 	calls := 0

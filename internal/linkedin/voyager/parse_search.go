@@ -364,10 +364,10 @@ func (p *jsonParser) parseSearchCard() (searchCard, error) {
 }
 
 func (p *jsonParser) parseNestedSearchCard(card *searchCard, present *bool) error {
-	if p.peek() != '{' {
+	if p.peek() != '{' && p.peek() != '"' {
 		return p.skipValue()
 	}
-	value, err := p.parseSearchCard()
+	value, err := p.parseSearchCardValue()
 	if err != nil {
 		return err
 	}
