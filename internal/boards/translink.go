@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/thedavidweng/jobs-cli/v2/internal/domain"
-	"golang.org/x/net/html"
+	"github.com/thedavidweng/jobs-cli/v2/internal/htmlscan"
 )
 
 const (
@@ -81,23 +81,27 @@ func (s *Source) transDetailURL(ctx context.Context, id, rawURL string) (*domain
 	if err != nil {
 		return nil, err
 	}
-	title := text(byID(doc, "HRS_SCH_WRK2_POSTING_TITLE"))
-	actualID := text(byID(doc, "HRS_SCH_WRK2_HRS_JOB_OPENING_ID"))
+	title := htmlscan.Text(htmlscan.ByID(doc, "HRS_SCH_WRK2_POSTING_TITLE"))
+	actualID := htmlscan.Text(htmlscan.ByID(doc, "HRS_SCH_WRK2_HRS_JOB_OPENING_ID"))
 	if actualID != id || title == "" {
 		return nil, schema("PeopleSoft posting missing requested job ID or title")
 	}
 	j := domain.NewJob(domain.SourceTransLink, id)
 	j.Title = title
-	j.Employer = text(byID(doc, "HRS_SCH_WRK_COMPANY_DESCR"))
-	j.Location = text(byID(doc, "HRS_SCH_WRK_HRS_DESCRLONG"))
+	j.Employer = htmlscan.Text(htmlscan.ByID(doc, "HRS_SCH_WRK_COMPANY_DESCR"))
+	j.Location = htmlscan.Text(htmlscan.ByID(doc, "HRS_SCH_WRK_HRS_DESCRLONG"))
 	j.SourceURL = rawURL
 	j.ApplicationURL = rawURL
-	j.EmploymentType = text(byID(doc, "HRS_SCH_WRK_HRS_FULL_PART_TIME"))
-	j.EmploymentLength = text(byID(doc, "HRS_SCH_WRK_HRS_REG_TEMP"))
-	for _, n := range nodes(doc, func(n *html.Node) bool { return strings.HasPrefix(attr(n, "id"), "win0divHRS_SCH_WRK_DESCR100$") }) {
-		content := first(n, func(n *html.Node) bool { return strings.HasPrefix(attr(n, "id"), "HRS_SCH_PSTDSC_DESCRLONG$") })
-		heading := text(tag(n, "h2"))
-		value := text(content)
+	j.EmploymentType = htmlscan.Text(htmlscan.ByID(doc, "HRS_SCH_WRK_HRS_FULL_PART_TIME"))
+	j.EmploymentLength = htmlscan.Text(htmlscan.ByID(doc, "HRS_SCH_WRK_HRS_REG_TEMP"))
+	for _, n := range htmlscan.Nodes(doc, func(n *htmlscan.Node) bool {
+		return strings.HasPrefix(htmlscan.Attr(n, "id"), "win0divHRS_SCH_WRK_DESCR100$")
+	}) {
+		content := htmlscan.First(n, func(n *htmlscan.Node) bool {
+			return strings.HasPrefix(htmlscan.Attr(n, "id"), "HRS_SCH_PSTDSC_DESCRLONG$")
+		})
+		heading := htmlscan.Text(htmlscan.Tag(n, "h2"))
+		value := htmlscan.BlockText(content)
 		if j.Description != "" {
 			j.Description += "\n\n"
 		}

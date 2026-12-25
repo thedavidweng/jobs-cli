@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/thedavidweng/jobs-cli/v2/internal/domain"
-	"golang.org/x/net/html"
+	"github.com/thedavidweng/jobs-cli/v2/internal/htmlscan"
 )
 
 const yziURL = "https://talent.yzilabs.com"
@@ -86,16 +86,16 @@ func (s *Source) yziDetail(ctx context.Context, id string) (*domain.Job, error) 
 	if err != nil {
 		return nil, err
 	}
-	main := tag(doc, "main")
-	title := tag(main, "h1")
+	main := htmlscan.Tag(doc, "main")
+	title := htmlscan.Tag(main, "h1")
 	if title == nil {
 		return nil, schema("YZi job title missing")
 	}
 	j := domain.NewJob(domain.SourceYZi, id)
-	j.Title = text(title)
+	j.Title = htmlscan.Text(title)
 	j.SourceURL = yziURL + "/jobs/" + id
 	j.ApplicationURL = j.SourceURL
-	meta := strings.Split(text(tag(title.Parent, "p")), "·")
+	meta := strings.Split(htmlscan.Text(htmlscan.Tag(title.Parent, "p")), "·")
 	j.Employer = strings.TrimSpace(meta[0])
 	if len(meta) > 1 {
 		j.Location = strings.TrimSpace(meta[1])
@@ -103,17 +103,17 @@ func (s *Source) yziDetail(ctx context.Context, id string) (*domain.Job, error) 
 	if len(meta) > 2 {
 		j.Level = strings.TrimSpace(meta[2])
 	}
-	for _, section := range nodes(main, func(n *html.Node) bool { return n.Data == "section" }) {
-		if tag(section, "form") != nil {
+	for _, section := range htmlscan.Nodes(main, func(n *htmlscan.Node) bool { return n.Data == "section" }) {
+		if htmlscan.Tag(section, "form") != nil {
 			continue
 		}
 		if j.Description != "" {
 			j.Description += "\n\n"
 		}
-		j.Description += text(section)
+		j.Description += htmlscan.BlockText(section)
 	}
-	for _, span := range nodes(title.Parent, func(n *html.Node) bool { return n.Data == "span" }) {
-		if value := text(span); value != "" {
+	for _, span := range htmlscan.Nodes(title.Parent, func(n *htmlscan.Node) bool { return n.Data == "span" }) {
+		if value := htmlscan.Text(span); value != "" {
 			j.Tags = append(j.Tags, value)
 		}
 	}
@@ -139,27 +139,58 @@ func (s *Source) searchJobs(ctx context.Context, req *domain.SearchRequest, jobs
 		}
 	}
 	// ponytail: scan a board snapshot; use server filtering if these small boards grow substantially.
-	result := []domain.Job{}
-	next := offset
-
-	for next < len(candidates) && len(result) < req.Limit {
-		end := min(next+min(4, req.Limit-len(result)), len(candidates))
-		batch := candidates[next:end]
-		if s.name == domain.SourceTransLink {
-			var err error
-			batch, err = s.hydrate(ctx, batch)
-			if err != nil {
-				return nil, err
-			}
-		}
-		for i := range batch {
-			j := &batch[i]
+	if s.name != domain.SourceTransLink {
+		result := []domain.Job{}
+		next := offset
+		for next < len(candidates) && len(result) < req.Limit {
+			j := &candidates[next]
 			next++
 			if !contains(j.Location, req.Location) || (req.Remote != nil && *req.Remote && !j.Remote) {
 				continue
 			}
 			result = append(result, *j)
 		}
+		return partition(s.name, result, offset, next, len(candidates), req.Limit), nil
 	}
-	return partition(s.name, result, offset, next, len(candidates), req.Limit), nil
+	pipe := newDetailPipeline(ctx, func(ctx context.Context, j *domain.Job) (*domain.Job, error) {
+		return s.transDetailURL(ctx, j.SourceJobID, j.SourceURL)
+	})
+	go func() {
+		for i := offset; i < len(candidates); i++ {
+			if !pipe.submit(i-offset, &candidates[i]) {
+				break
+			}
+		}
+		pipe.closeInput()
+	}()
+	result := []domain.Job{}
+	scanned := 0
+	var fail error
+	full := false
+	for r := range pipe.results() {
+		if fail != nil || full {
+			continue
+		}
+		if r.err == errStopped {
+			continue
+		}
+		scanned = r.index + 1
+		if r.err != nil {
+			fail = r.err
+			pipe.stop()
+			continue
+		}
+		j := r.job
+		if contains(j.Location, req.Location) && (req.Remote == nil || !*req.Remote || j.Remote) {
+			result = append(result, j)
+		}
+		if len(result) >= req.Limit {
+			full = true
+			pipe.stop()
+		}
+	}
+	if fail != nil {
+		return nil, fail
+	}
+	return partition(s.name, result, offset, offset+scanned, len(candidates), req.Limit), nil
 }

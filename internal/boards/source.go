@@ -12,13 +12,12 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/thedavidweng/jobs-cli/v2/internal/domain"
 	joberrors "github.com/thedavidweng/jobs-cli/v2/internal/errors"
+	"github.com/thedavidweng/jobs-cli/v2/internal/htmlscan"
 	"github.com/thedavidweng/jobs-cli/v2/internal/httpclient"
-	"golang.org/x/net/html"
 )
 
 type Source struct {
@@ -145,100 +144,15 @@ func invalid(message string) error {
 func schema(message string) error {
 	return joberrors.New(joberrors.APISchemaChanged, message, joberrors.CatAPI, false, nil)
 }
-func document(b []byte) (*html.Node, error) { return html.Parse(strings.NewReader(string(b))) }
+func document(b []byte) (*htmlscan.Node, error) { return htmlscan.Parse(b) }
 
-func nodes(root *html.Node, match func(*html.Node) bool) []*html.Node {
-	var found []*html.Node
-	if root != nil {
-		for n := range root.Descendants() {
-			if n.Type == html.ElementNode && match(n) {
-				found = append(found, n)
-			}
-		}
-	}
-	return found
-}
-
-func first(root *html.Node, match func(*html.Node) bool) *html.Node {
-	if root != nil {
-		for n := range root.Descendants() {
-			if n.Type == html.ElementNode && match(n) {
-				return n
-			}
-		}
-	}
-	return nil
-}
-
-func tag(root *html.Node, name string) *html.Node {
-	return first(root, func(n *html.Node) bool { return n.Data == name })
-}
-
-func attr(n *html.Node, key string) string {
-	if n != nil {
-		for _, a := range n.Attr {
-			if a.Key == key {
-				return a.Val
-			}
-		}
-	}
-	return ""
-}
-
-func class(n *html.Node, name string) bool {
-	for _, c := range strings.Fields(attr(n, "class")) {
-		if c == name {
-			return true
-		}
-	}
-	return false
-}
-
-func byClass(root *html.Node, name string) *html.Node {
-	return first(root, func(n *html.Node) bool { return class(n, name) })
-}
-
-func byID(root *html.Node, id string) *html.Node {
-	return first(root, func(n *html.Node) bool { return attr(n, "id") == id })
-}
-
-func text(root *html.Node) string {
-	var b strings.Builder
-	var walk func(*html.Node)
-	walk = func(n *html.Node) {
-		if n.Type == html.TextNode {
-			b.WriteString(n.Data)
-		}
-		if n.Data == "script" || n.Data == "style" {
-			return
-		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			walk(c)
-		}
-		switch n.Data {
-		case "p", "div", "br", "li", "h1", "h2", "h6", "section":
-			b.WriteByte('\n')
-		}
-	}
-	if root != nil {
-		walk(root)
-	}
-	var lines []string
-	for _, line := range strings.Split(b.String(), "\n") {
-		if line = strings.Join(strings.Fields(line), " "); line != "" {
-			lines = append(lines, line)
-		}
-	}
-	return strings.Join(lines, "\n")
-}
-
-func field(root *html.Node, label string) string {
-	for _, h := range nodes(root, func(n *html.Node) bool { return n.Data == "h6" }) {
-		if text(h) == label {
+func field(root *htmlscan.Node, label string) string {
+	for _, h := range htmlscan.Nodes(root, func(n *htmlscan.Node) bool { return n.Data == "h6" }) {
+		if htmlscan.BlockText(h) == label {
 			for sibling := h.NextSibling; sibling != nil; sibling = sibling.NextSibling {
-				if sibling.Type == html.ElementNode {
+				if sibling.Type == htmlscan.ElementNode {
 					if sibling.Data == "p" {
-						return text(sibling)
+						return htmlscan.BlockText(sibling)
 					}
 					break
 				}
@@ -302,34 +216,4 @@ func decodeJSON(b []byte, target any) error {
 		return schema("invalid board JSON: " + err.Error())
 	}
 	return nil
-}
-
-// hydrate reads at most four independent detail pages at a time.
-func (s *Source) hydrate(ctx context.Context, jobs []domain.Job) ([]domain.Job, error) {
-	details := make([]domain.Job, len(jobs))
-	errs := make([]error, len(jobs))
-	var wg sync.WaitGroup
-	for i := range jobs {
-		j := &jobs[i]
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			var detail *domain.Job
-			if s.name == domain.SourceTransLink {
-				detail, errs[i] = s.transDetailURL(ctx, j.SourceJobID, j.SourceURL)
-			} else {
-				detail, errs[i] = s.civicDetail(ctx, j.SourceJobID)
-			}
-			if errs[i] == nil {
-				details[i] = *detail
-			}
-		}()
-	}
-	wg.Wait()
-	for _, err := range errs {
-		if err != nil {
-			return nil, err
-		}
-	}
-	return details, nil
 }

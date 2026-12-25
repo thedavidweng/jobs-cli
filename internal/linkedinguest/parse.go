@@ -4,10 +4,9 @@ import (
 	"net/url"
 	"strings"
 
-	"golang.org/x/net/html"
-
 	"github.com/thedavidweng/jobs-cli/v2/internal/domain"
 	joberrors "github.com/thedavidweng/jobs-cli/v2/internal/errors"
+	"github.com/thedavidweng/jobs-cli/v2/internal/htmlscan"
 )
 
 const (
@@ -23,23 +22,13 @@ const (
 	entityURNPrefix  = "urn:li:jobPosting:"
 )
 
-func parseCards(doc *html.Node) []*html.Node {
-	var cards []*html.Node
-	var walk func(*html.Node)
-	walk = func(node *html.Node) {
-		if node.Type == html.ElementNode && node.Data == "div" && hasClass(node, cardClass) {
-			cards = append(cards, node)
-			return
-		}
-		for child := node.FirstChild; child != nil; child = child.NextSibling {
-			walk(child)
-		}
-	}
-	walk(doc)
-	return cards
+func parseCards(doc *htmlscan.Node) []*htmlscan.Node {
+	return htmlscan.Nodes(doc, func(n *htmlscan.Node) bool {
+		return n.Data == "div" && htmlscan.HasClass(n, cardClass)
+	})
 }
 
-func jobFromCard(card *html.Node) (domain.Job, *joberrors.Error) {
+func jobFromCard(card *htmlscan.Node) (domain.Job, *joberrors.Error) {
 	id := cardJobID(card)
 	title := cardTitle(card)
 	if id == "" || title == "" {
@@ -55,13 +44,13 @@ func jobFromCard(card *html.Node) (domain.Job, *joberrors.Error) {
 	return job, nil
 }
 
-func cardJobID(card *html.Node) string {
-	if urn := attr(card, entityURNAttr); strings.HasPrefix(urn, entityURNPrefix) {
+func cardJobID(card *htmlscan.Node) string {
+	if urn := htmlscan.Attr(card, entityURNAttr); strings.HasPrefix(urn, entityURNPrefix) {
 		if id := strings.TrimSpace(strings.TrimPrefix(urn, entityURNPrefix)); id != "" {
 			return id
 		}
 	}
-	href := attr(findElement(card, "a", cardLinkClass), "href")
+	href := htmlscan.Attr(htmlscan.Find(card, "a", cardLinkClass), "href")
 	if href == "" {
 		return ""
 	}
@@ -81,36 +70,36 @@ func cardJobID(card *html.Node) string {
 	return id
 }
 
-func cardTitle(card *html.Node) string {
-	if title := textContent(findElement(card, "span", cardTitleClass)); title != "" {
+func cardTitle(card *htmlscan.Node) string {
+	if title := htmlscan.Text(htmlscan.Find(card, "span", cardTitleClass)); title != "" {
 		return title
 	}
-	return textContent(findElement(card, "h3", cardTitleAlt))
+	return htmlscan.Text(htmlscan.Find(card, "h3", cardTitleAlt))
 }
 
-func cardCompany(card *html.Node) string {
-	heading := findElement(card, "h4", cardCompanyClass)
+func cardCompany(card *htmlscan.Node) string {
+	heading := htmlscan.Find(card, "h4", cardCompanyClass)
 	if heading == nil {
 		return ""
 	}
-	if anchor := findElement(heading, "a", ""); anchor != nil {
-		if name := textContent(anchor); name != "" {
+	if anchor := htmlscan.Find(heading, "a", ""); anchor != nil {
+		if name := htmlscan.Text(anchor); name != "" {
 			return name
 		}
 	}
-	return textContent(heading)
+	return htmlscan.Text(heading)
 }
 
-func cardLocation(card *html.Node) string {
-	return textContent(findElement(card, "span", cardLocationCls))
+func cardLocation(card *htmlscan.Node) string {
+	return htmlscan.Text(htmlscan.Find(card, "span", cardLocationCls))
 }
 
-func cardPosted(card *html.Node) string {
-	node := findElement(card, "time", cardDateClass)
+func cardPosted(card *htmlscan.Node) string {
+	node := htmlscan.Find(card, "time", cardDateClass)
 	if node == nil {
-		node = findElement(card, "time", cardDateNewClass)
+		node = htmlscan.Find(card, "time", cardDateNewClass)
 	}
-	return attr(node, "datetime")
+	return htmlscan.Attr(node, "datetime")
 }
 
 func workplaceFor(title, location string) (domain.Workplace, bool) {
@@ -124,72 +113,6 @@ func workplaceFor(title, location string) (domain.Workplace, bool) {
 		return domain.WorkplaceHybrid, false
 	}
 	return domain.WorkplaceUnknown, false
-}
-
-func findElement(root *html.Node, tag, class string) *html.Node {
-	var found *html.Node
-	var walk func(*html.Node)
-	walk = func(node *html.Node) {
-		if found != nil {
-			return
-		}
-		if node.Type == html.ElementNode && (tag == "" || node.Data == tag) && (class == "" || hasClass(node, class)) {
-			found = node
-			return
-		}
-		for child := node.FirstChild; child != nil; child = child.NextSibling {
-			walk(child)
-		}
-	}
-	if root == nil {
-		return nil
-	}
-	walk(root)
-	return found
-}
-
-func textContent(node *html.Node) string {
-	if node == nil {
-		return ""
-	}
-	var builder strings.Builder
-	var walk func(*html.Node)
-	walk = func(current *html.Node) {
-		if current.Type == html.TextNode {
-			builder.WriteString(current.Data)
-		}
-		for child := current.FirstChild; child != nil; child = child.NextSibling {
-			walk(child)
-		}
-	}
-	walk(node)
-	return strings.Join(strings.Fields(builder.String()), " ")
-}
-
-func attr(node *html.Node, key string) string {
-	if node == nil {
-		return ""
-	}
-	for _, attribute := range node.Attr {
-		if attribute.Key == key {
-			return strings.TrimSpace(attribute.Val)
-		}
-	}
-	return ""
-}
-
-func hasClass(node *html.Node, class string) bool {
-	for _, attribute := range node.Attr {
-		if attribute.Key != "class" {
-			continue
-		}
-		for _, token := range strings.Fields(attribute.Val) {
-			if token == class {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func isDigits(value string) bool {
