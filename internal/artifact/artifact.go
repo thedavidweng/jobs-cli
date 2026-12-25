@@ -1,7 +1,6 @@
 package artifact
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -284,8 +283,8 @@ func validateAttachments(a *domain.ApplicationArtifact, inspection *domain.Appli
 			continue
 		}
 		if attachment.SHA256 != "" {
-			data, err := os.ReadFile(attachment.Path)
-			if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != attachment.SHA256 {
+			matches, err := FileHashMatches(attachment.Path, attachment.SHA256)
+			if err != nil || !matches {
 				problems = append(problems, kind+" changed since preparation")
 				continue
 			}

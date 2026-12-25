@@ -2,6 +2,7 @@ package greenhouse
 
 import (
 	"fmt"
+	"io"
 	"mime/multipart"
 	"net/textproto"
 	"os"
@@ -13,7 +14,17 @@ import (
 	"github.com/thedavidweng/jobs-cli/v2/internal/errors"
 )
 
-func writeApplication(writer *multipart.Writer, app *domain.ApplicationArtifact, fields []domain.ApplicationField, questions []domain.ApplicationQuestion, acceptsResume, acceptsCover bool) error {
+type partOp struct {
+	file        *os.File
+	name        string
+	value       string
+	filename    string
+	contentType string
+	isFile      bool
+}
+
+func planApplication(app *domain.ApplicationArtifact, fields []domain.ApplicationField, questions []domain.ApplicationQuestion, acceptsResume, acceptsCover bool) ([]partOp, error) {
+	ops := []partOp{}
 	for _, field := range fields {
 		if artifact.IsFileField(&field) {
 			continue
@@ -22,28 +33,33 @@ func writeApplication(writer *multipart.Writer, app *domain.ApplicationArtifact,
 		if value == "" {
 			continue
 		}
-		if err := writer.WriteField(field.Name, value); err != nil {
-			return errors.New(errors.InternalError, "encode greenhouse field "+field.Name+": "+err.Error(), errors.CatInternal, false, err)
-		}
+		ops = append(ops, partOp{name: field.Name, value: value})
 	}
 
 	resume, hasResume := attachmentFor(app, "resume")
 	if hasResume {
 		if !acceptsResume {
-			return errors.New(errors.ApplicationIncomplete, "this application does not accept a resume", errors.CatValidation, false, nil)
+			return nil, errors.New(errors.ApplicationIncomplete, "this application does not accept a resume", errors.CatValidation, false, nil)
 		}
-		if err := writeFilePart(writer, "resume", &resume); err != nil {
-			return err
+		op, err := openFileOp("resume", &resume)
+		if err != nil {
+			closeOps(ops)
+			return nil, err
 		}
+		ops = append(ops, op)
 	}
 	cover, hasCover := attachmentFor(app, "cover_letter")
 	if hasCover {
 		if !acceptsCover {
-			return errors.New(errors.ApplicationIncomplete, "this application does not accept a cover letter", errors.CatValidation, false, nil)
+			closeOps(ops)
+			return nil, errors.New(errors.ApplicationIncomplete, "this application does not accept a cover letter", errors.CatValidation, false, nil)
 		}
-		if err := writeFilePart(writer, "cover_letter", &cover); err != nil {
-			return err
+		op, err := openFileOp("cover_letter", &cover)
+		if err != nil {
+			closeOps(ops)
+			return nil, err
 		}
+		ops = append(ops, op)
 	}
 
 	answers := artifact.AnswerMap(app)
@@ -55,22 +71,27 @@ func writeApplication(writer *multipart.Writer, app *domain.ApplicationArtifact,
 		}
 		if strings.EqualFold(question.Type, "input_file") {
 			file := domain.Attachment{Kind: question.ID, Path: value, Filename: filepath.Base(value)}
-			if err := writeFilePart(writer, question.ID, &file); err != nil {
-				return err
+			op, err := openFileOp(question.ID, &file)
+			if err != nil {
+				closeOps(ops)
+				return nil, err
 			}
+			ops = append(ops, op)
 			continue
 		}
-		if err := writer.WriteField(question.ID, value); err != nil {
-			return errors.New(errors.InternalError, "encode greenhouse question "+question.ID+": "+err.Error(), errors.CatInternal, false, err)
-		}
+		ops = append(ops, partOp{name: question.ID, value: value})
 	}
-	return nil
+	return ops, nil
 }
 
-func writeFilePart(writer *multipart.Writer, name string, attachment *domain.Attachment) error {
-	data, err := os.ReadFile(attachment.Path)
+func openFileOp(name string, attachment *domain.Attachment) (partOp, error) {
+	file, err := os.Open(attachment.Path)
 	if err != nil {
-		return errors.New(errors.ApplicationIncomplete, fmt.Sprintf("%s file %s is not readable", name, attachment.Path), errors.CatValidation, false, err)
+		return partOp{}, errors.New(errors.ApplicationIncomplete, fmt.Sprintf("%s file %s is not readable", name, attachment.Path), errors.CatValidation, false, err)
+	}
+	if info, statErr := file.Stat(); statErr != nil || info.IsDir() {
+		_ = file.Close()
+		return partOp{}, errors.New(errors.ApplicationIncomplete, fmt.Sprintf("%s file %s is not readable", name, attachment.Path), errors.CatValidation, false, statErr)
 	}
 	filename := strings.TrimSpace(attachment.Filename)
 	if filename == "" {
@@ -80,17 +101,53 @@ func writeFilePart(writer *multipart.Writer, name string, attachment *domain.Att
 	if contentType == "" {
 		contentType = artifact.ContentTypeFor(filename)
 	}
-	header := textproto.MIMEHeader{}
-	header.Set("Content-Disposition", fmt.Sprintf("form-data; name=%q; filename=%q", sanitizePart(name), sanitizePart(filename)))
-	header.Set("Content-Type", contentType)
-	part, err := writer.CreatePart(header)
-	if err != nil {
-		return errors.New(errors.InternalError, "encode greenhouse file "+name+": "+err.Error(), errors.CatInternal, false, err)
+	return partOp{isFile: true, file: file, name: name, filename: filename, contentType: contentType}, nil
+}
+
+func closeOps(ops []partOp) {
+	for _, op := range ops {
+		if op.isFile && op.file != nil {
+			_ = op.file.Close()
+		}
 	}
-	if _, err := part.Write(data); err != nil {
-		return errors.New(errors.InternalError, "encode greenhouse file "+name+": "+err.Error(), errors.CatInternal, false, err)
+}
+
+func writePlan(writer *multipart.Writer, ops []partOp) error {
+	for _, op := range ops {
+		if !op.isFile {
+			if err := writer.WriteField(op.name, op.value); err != nil {
+				return errors.New(errors.InternalError, "encode greenhouse field "+op.name+": "+err.Error(), errors.CatInternal, false, err)
+			}
+			continue
+		}
+		if err := writeOpFilePart(writer, &op); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+func writeOpFilePart(writer *multipart.Writer, op *partOp) error {
+	header := textproto.MIMEHeader{}
+	header.Set("Content-Disposition", fmt.Sprintf("form-data; name=%q; filename=%q", sanitizePart(op.name), sanitizePart(op.filename)))
+	header.Set("Content-Type", op.contentType)
+	part, err := writer.CreatePart(header)
+	if err != nil {
+		return errors.New(errors.InternalError, "encode greenhouse file "+op.name+": "+err.Error(), errors.CatInternal, false, err)
+	}
+	if _, err := io.Copy(part, op.file); err != nil {
+		return errors.New(errors.InternalError, "encode greenhouse file "+op.name+": "+err.Error(), errors.CatInternal, false, err)
+	}
+	return nil
+}
+
+func writeApplication(writer *multipart.Writer, app *domain.ApplicationArtifact, fields []domain.ApplicationField, questions []domain.ApplicationQuestion, acceptsResume, acceptsCover bool) error {
+	ops, err := planApplication(app, fields, questions, acceptsResume, acceptsCover)
+	if err != nil {
+		return err
+	}
+	defer closeOps(ops)
+	return writePlan(writer, ops)
 }
 
 func normalizeQuestions(groups []questionGroup) ([]domain.ApplicationField, []domain.ApplicationQuestion, bool, bool) {
