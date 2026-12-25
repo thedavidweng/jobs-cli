@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -355,6 +354,28 @@ func baseKeyValues(base *prepareInput) map[string]json.RawMessage {
 	return values
 }
 
+func writeJSONKey(buf *bytes.Buffer, key string) {
+	safe := true
+	for _, r := range key {
+		if r < 0x20 || r == '"' || r == '\\' {
+			safe = false
+			break
+		}
+	}
+	if safe {
+		buf.WriteByte('"')
+		buf.WriteString(key)
+		buf.WriteByte('"')
+		return
+	}
+	data, err := json.Marshal(key)
+	if err != nil {
+		buf.WriteString(`""`)
+		return
+	}
+	buf.Write(data)
+}
+
 func serializeKeyValues(values map[string]json.RawMessage) []byte {
 	var buf bytes.Buffer
 	buf.WriteByte('{')
@@ -369,7 +390,7 @@ func serializeKeyValues(values map[string]json.RawMessage) []byte {
 		if index > 0 {
 			buf.WriteByte(',')
 		}
-		buf.WriteString(strconv.Quote(key))
+		writeJSONKey(&buf, key)
 		buf.WriteByte(':')
 		buf.Write(values[key])
 	}

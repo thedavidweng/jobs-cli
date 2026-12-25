@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -118,5 +119,17 @@ func BenchmarkArtifactValidate8MiB(b *testing.B) {
 		if verr := artifact.Validate(&prepared, &inspection); verr != nil {
 			b.Fatalf("%v", verr)
 		}
+	}
+}
+
+func TestSerializeKeyValuesEscapesControlKeys(t *testing.T) {
+	values := map[string]json.RawMessage{"pho\vne": json.RawMessage(`"x"`), "phone": json.RawMessage(`"1"`)}
+	out := serializeKeyValues(values)
+	var decoded map[string]json.RawMessage
+	if err := json.Unmarshal(out, &decoded); err != nil {
+		t.Fatalf("serialized output is not valid JSON: %v (%s)", err, out)
+	}
+	if len(decoded) != 2 {
+		t.Fatalf("decoded keys = %v", decoded)
 	}
 }
