@@ -59,7 +59,7 @@ func (s *Source) searchCivic(ctx context.Context, req *domain.SearchRequest, off
 		return nil, fail
 	}
 	total := <-totalCh
-	if err := <-scanErr; err != nil {
+	if err := <-scanErr; err != nil && !full {
 		return nil, err
 	}
 	return partition(s.name, result, offset, offset+scanned, total, req.Limit), nil
