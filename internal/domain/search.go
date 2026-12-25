@@ -45,15 +45,16 @@ type Market struct {
 }
 
 type SearchRequest struct {
-	Keywords      string
-	Location      string
-	Radius        int
-	Remote        *bool
-	Sort          string
-	Limit         int
-	Offset        int
-	Cursor        string
-	Authenticated bool
+	Keywords           string
+	Location           string
+	Radius             int
+	Remote             *bool
+	Sort               string
+	Limit              int
+	Offset             int
+	Cursor             string
+	Authenticated      bool
+	IncludeDiagnostics bool
 	// Market is set only for market-scoped Sources.
 	Market *Market
 }
@@ -71,6 +72,7 @@ type SearchResult struct {
 }
 
 type DetailRequest struct {
-	SourceJobID   string
-	Authenticated bool
+	SourceJobID        string
+	Authenticated      bool
+	IncludeDiagnostics bool
 }

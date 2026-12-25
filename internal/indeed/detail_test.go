@@ -16,7 +16,7 @@ const detailJobKey = "517ca3fd71acddc9"
 
 func TestDetailBatchRequestAndNormalization(t *testing.T) {
 	r := &recorder{t: t, respond: func(int) *http.Response { return fixtureResponse(t, "detail.json") }}
-	job, err := newSource(r).Detail(context.Background(), &domain.DetailRequest{SourceJobID: detailJobKey})
+	job, err := newSource(r).Detail(context.Background(), &domain.DetailRequest{SourceJobID: detailJobKey, IncludeDiagnostics: true})
 	if err != nil {
 		t.Fatalf("detail: %v", err)
 	}
@@ -70,6 +70,17 @@ func TestDetailBatchRequestAndNormalization(t *testing.T) {
 		if !strings.Contains(payload, want) {
 			t.Errorf("detail diagnostics lost %q:\n%s", want, payload)
 		}
+	}
+}
+
+func TestDetailDiagnosticsAreOptIn(t *testing.T) {
+	r := &recorder{t: t, respond: func(int) *http.Response { return fixtureResponse(t, "detail.json") }}
+	job, err := newSource(r).Detail(context.Background(), &domain.DetailRequest{SourceJobID: detailJobKey})
+	if err != nil {
+		t.Fatalf("detail: %v", err)
+	}
+	if job.Diagnostics != nil {
+		t.Fatalf("diagnostics present without opt-in: %+v", job.Diagnostics)
 	}
 }
 
