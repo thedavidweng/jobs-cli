@@ -8,7 +8,7 @@ import (
 
 func BenchmarkEncodeVariables(b *testing.B) {
 	variables := &searchVariables{
-		keywords: "staff go developer", locationGeoURN: "urn:li:fsd_geo:103366113",
+		keywords: "staff go developer", locationGeoURN: "urn:li:fsd_geo:103366113", includeLocation: true,
 		count: 25, includeJobState: true, remoteOnly: true, sortBy: "R", spellCorrection: true,
 	}
 	b.ReportAllocs()

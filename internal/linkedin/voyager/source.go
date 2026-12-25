@@ -69,6 +69,7 @@ func (s *Source) Search(ctx context.Context, req *domain.SearchRequest) (*domain
 			return nil, lerr
 		}
 		variables.locationGeoURN = geoUrn
+		variables.includeLocation = true
 	}
 	if req.Remote != nil && *req.Remote {
 		variables.remoteOnly = true

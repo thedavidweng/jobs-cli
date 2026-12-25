@@ -42,7 +42,7 @@ func TestEncodeVariables(t *testing.T) {
 
 func TestTypedVariableEncoding(t *testing.T) {
 	search := &searchVariables{
-		keywords: "swift", locationGeoURN: "urn:li:fsd_geo:103366113",
+		keywords: "swift", locationGeoURN: "urn:li:fsd_geo:103366113", includeLocation: true,
 		count: 10, start: 20, includeJobState: true, remoteOnly: true, sortBy: "R", spellCorrection: true,
 	}
 	got, err := EncodeVariables(search)
@@ -52,6 +52,13 @@ func TestTypedVariableEncoding(t *testing.T) {
 	want := "(count:10,includeJobState:true,query:(keywords:swift,locationUnion:(geoUrn:urn%3Ali%3Afsd_geo%3A103366113),origin:JOB_SEARCH_PAGE_SEARCH_BUTTON,spellCorrectionEnabled:true),sortBy:List(R),start:20,workplaceType:List(2))"
 	if got != want {
 		t.Fatalf("search variables = %q, want %q", got, want)
+	}
+	emptyLocation, err := EncodeVariables(&searchVariables{keywords: "swift", count: 10, includeJobState: true, includeLocation: true, spellCorrection: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(emptyLocation, "locationUnion:(geoUrn:'')") {
+		t.Fatalf("empty resolved location does not preserve the explicit empty geoUrn: %q", emptyLocation)
 	}
 
 	detail, err := EncodeVariables(&detailVariables{jobPostingURN: "urn:li:fsd_jobPosting:42", includeJobState: true})

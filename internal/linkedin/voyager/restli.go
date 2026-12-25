@@ -55,6 +55,7 @@ type restliEncoder interface {
 type searchVariables struct {
 	keywords        string
 	locationGeoURN  string
+	includeLocation bool
 	count           int
 	start           int
 	includeJobState bool
@@ -70,7 +71,7 @@ func (v *searchVariables) encodeRestLI(out *restliBuffer) {
 	out.writeBool(v.includeJobState)
 	out.writeString(",query:(keywords:")
 	encodeRestliString(out, v.keywords)
-	if v.locationGeoURN != "" {
+	if v.includeLocation {
 		out.writeString(",locationUnion:(geoUrn:")
 		encodeRestliString(out, v.locationGeoURN)
 		out.writeByte(')')
@@ -224,6 +225,7 @@ func searchVariablesFromMap(m map[string]any) (searchVariables, bool) {
 			return searchVariables{}, false
 		}
 		variables.locationGeoURN = geoURN
+		variables.includeLocation = true
 	}
 	for key, value := range m {
 		switch key {
