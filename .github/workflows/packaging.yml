@@ -30,7 +30,7 @@ concurrency:
 jobs:
   snapshot:
     name: Sizes and archives
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,6 +41,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: Test archive contract
+        run: python3 -m unittest discover -s build -p 'test_package_contract.py' -v
       - name: Prepare comparable configurations
         run: |
           mkdir -p dist
@@ -64,6 +66,8 @@ jobs:
           python3 build/release_size.py dist/baseline dist/current dist/size-report.md
           cat dist/size-report.md >> "$GITHUB_STEP_SUMMARY"
           go version
+      - name: Verify original archive layout and permissions
+        run: python3 build/package_contract.py dist/baseline dist/current
       - name: Upload exact smoke-test archives and report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -99,3 +103,6 @@ jobs:
           python-version: "3.13"
       - name: Run checksummed native archive
         run: python build/package-smoke.py snapshot/current
+      - name: Inspect Darwin architecture and linkage
+        if: matrix.os == 'macos-latest'
+        run: python build/package_contract.py --darwin snapshot/current
