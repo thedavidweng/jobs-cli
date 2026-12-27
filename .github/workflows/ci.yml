@@ -43,3 +43,6 @@ jobs:
         if: runner.os != 'Windows'
         run: python3 build/darwin/test-signing.py
       - run: git diff --exit-code
+      - name: Verify workflow security gate
+        if: runner.os == 'Linux'
+        run: mise exec -- zizmor --no-online-audits .github/workflows
